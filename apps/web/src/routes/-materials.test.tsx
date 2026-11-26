@@ -1,6 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -190,7 +197,7 @@ describe('materials route', () => {
     expect(screen.queryByRole('columnheader', { name: /finish/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: /weave/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: /country of origin/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /create|edit|delete|restore|filter|search|bulk/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /create|edit|delete|restore|bulk/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: /pagination/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/summary|dashboard|chart/i)).not.toBeInTheDocument()
   })
@@ -319,6 +326,106 @@ describe('materials route', () => {
     expect(
       within(attentionRow!).queryByRole('button', { name: /delete|restore|edit|change/i })
     ).not.toBeInTheDocument()
+  })
+
+  it('sends search and filters to the API and preserves them when opening and closing a Material', async () => {
+    const user = userEvent.setup()
+    const fetchSpy = mockAuthenticatedMaterialsJourney()
+    seedStoredSession()
+    const { router } = renderMaterialsRoute()
+    await screen.findByRole('table')
+
+    const search = screen.getByRole('searchbox', { name: 'Search Materials' })
+    await user.type(search, 'sïlk ')
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ search: 'sïlk' }),
+    )
+    expect(search).toHaveValue('sïlk ')
+    await user.type(search, 'crepe')
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ search: 'sïlk crepe' }),
+    )
+    expect(router.history.length).toBe(1)
+
+    await user.click(screen.getByRole('button', { name: 'Filter' }))
+    const filterPanel = screen.getByRole('dialog', { name: 'Table filters' })
+    await user.click(
+      within(filterPanel).getByRole('button', { name: /Material Color/ }),
+    )
+    await user.click(within(filterPanel).getByRole('button', { name: 'Ivory' }))
+    await user.click(
+      within(filterPanel).getByRole('button', { name: /Material Use/ }),
+    )
+    await user.click(
+      within(filterPanel).getByRole('button', { name: 'Base Fabric' }),
+    )
+    await user.keyboard('{Escape}')
+
+    const applied = {
+      search: 'sïlk crepe',
+      materialColor: 'ivory',
+      materialUse: 'base-fabric',
+    }
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual(applied)
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:3333/materials?search=s%C3%AFlk+crepe&materialColor=ivory&materialUse=base-fabric',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
+
+    await user.type(search, ' draft')
+    await act(async () => router.history.back())
+    await waitFor(() => {
+      expect(search).toHaveValue(applied.search)
+      expect(router.state.location.search).toEqual({
+        search: applied.search,
+        materialColor: 'ivory',
+      })
+    })
+    await act(async () => router.history.forward())
+    await waitFor(() => expect(router.state.location.search).toEqual(applied))
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open Ivory Silk Crepe' }),
+    )
+    const detail = await screen.findByRole('dialog', {
+      name: 'Ivory Silk Crepe',
+    })
+    expect(router.state.location.search).toEqual({
+      ...applied,
+      materialId: 'M-0001',
+    })
+    await user.click(within(detail).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(router.state.location.search).toEqual(applied))
+
+    await user.click(screen.getByRole('button', { name: 'Clear all' }))
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+    expect(search).toHaveValue('')
+  })
+
+  it('preserves a numeric Material ID search when sanitizing a direct link', async () => {
+    const fetchSpy = mockAuthenticatedMaterialsJourney()
+    seedStoredSession()
+    const { router } = renderMaterialsRoute(
+      '/app/materials?search=1234&materialColor=ivory&materialUse=invalid&extra=1',
+    )
+
+    const search = await screen.findByRole('searchbox', {
+      name: 'Search Materials',
+    })
+    expect(search).toHaveValue('1234')
+    expect(router.state.location.search).toEqual({
+      search: '1234',
+      materialColor: 'ivory',
+    })
+    expect(router.history.length).toBe(1)
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://localhost:3333/materials?search=1234&materialColor=ivory',
+        expect.objectContaining({ method: 'GET' }),
+      )
+    })
   })
 
   it('opens a read-only relationship Dialog and preserves it in route state', async () => {
@@ -718,7 +825,7 @@ function mockAuthenticatedMaterialsJourney() {
     .mockImplementation(async (input, init) => {
       const url = String(input)
       if (url.endsWith('/auth/me')) return sessionResponse()
-      if (url.endsWith('/materials') && init?.method === 'GET') {
+      if (new URL(url).pathname === '/materials' && init?.method === 'GET') {
         return jsonResponse(materialsListResponse())
       }
       if (url.endsWith('/materials/M-0001') && init?.method === 'GET') {

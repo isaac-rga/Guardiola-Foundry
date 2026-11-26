@@ -110,6 +110,37 @@ test.group('Materials list', (group) => {
     assert.notProperty(material.preferredSource, 'purchaseUnit')
   })
 
+  test('combines literal partial search, Material Color, and Material Use', async ({
+    assert,
+    client,
+  }) => {
+    const session = await authenticateAs(client, 'operator')
+    const material = await Material.findByOrFail('publicId', 'M-0001')
+    await material.merge({ name: 'Ivory Sïlk Crepe' }).save()
+
+    for (const [filters, expectedIds] of [
+      [{ search: 'SILK CRE' }, ['M-0001']],
+      [{ search: 'sïlk cre' }, ['M-0001']],
+      [{ search: '0001', materialColor: 'ivory', materialUse: 'base-fabric' }, ['M-0001']],
+      [{ search: '0001', materialColor: 'white', materialUse: 'base-fabric' }, []],
+      [{ search: '0001', materialColor: 'ivory', materialUse: 'lace' }, []],
+      [{ search: 'ivory crepe' }, []],
+      [{ search: 'Casa Tessile' }, []],
+      [{ search: '%' }, []],
+    ] as const) {
+      const response = await client
+        .get('/materials')
+        .header('Authorization', `Bearer ${session.token}`)
+        .qs(filters)
+
+      response.assertStatus(200)
+      assert.deepEqual(
+        response.body().materials.map((summary: { id: string }) => summary.id),
+        [...expectedIds]
+      )
+    }
+  })
+
   test('preserves legacy spreadsheet IDs internally and skips unresolved Source links', async ({
     assert,
   }) => {

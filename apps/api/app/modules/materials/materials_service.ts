@@ -7,6 +7,7 @@ import type {
   GetMaterialResponse,
   LinkMaterialSourceRequest,
   LinkMaterialSourceResponse,
+  ListMaterialsQuery,
   ListMaterialsResponse,
   MaterialDetail,
   MaterialPreferredSourceSummary,
@@ -39,8 +40,8 @@ export class MaterialRelationshipError extends Error {
   }
 }
 
-export async function listMaterials(): Promise<ListMaterialsResponse> {
-  const materials = await Material.query()
+export async function listMaterials(filters: ListMaterialsQuery): Promise<ListMaterialsResponse> {
+  const query = Material.query()
     .preload('sourceLinks', (sourceLinkQuery) => {
       sourceLinkQuery
         .preload('materialSource', (materialSourceQuery) => {
@@ -50,6 +51,18 @@ export async function listMaterials(): Promise<ListMaterialsResponse> {
     })
     .orderBy('name', 'asc')
 
+  if (filters.search) {
+    const search = filters.search
+    query.where((matchingMaterial) => {
+      matchingMaterial
+        .whereRaw('strpos(unaccent(lower(materials.name)), unaccent(lower(?))) > 0', [search])
+        .orWhereRaw('strpos(lower(materials.public_id), lower(?)) > 0', [search])
+    })
+  }
+  if (filters.materialColor) query.where('materialColor', filters.materialColor)
+  if (filters.materialUse) query.where('materialUse', filters.materialUse)
+
+  const materials = await query
   return {
     materials: materials.map(serializeMaterialSummary),
   }

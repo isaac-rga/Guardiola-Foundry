@@ -1,6 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import type {
   LinkMaterialSourceRequest,
+  ListMaterialsQuery,
   ReplacePreferredSourceRequest,
 } from '@guardiola-foundry/shared-types'
 
@@ -18,11 +24,23 @@ import {
 } from '@/features/materials/query-keys'
 import { ApiRequestError } from '@/lib/api/transport'
 
-export function useMaterialList(token: string) {
-  return useQuery({
-    queryKey: materialListQueryKey,
-    queryFn: () => listMaterials(token),
+export function useMaterialList(token: string, filters: ListMaterialsQuery) {
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: [...materialListQueryKey, filters],
+    queryFn: ({ signal }) => listMaterials(token, filters, signal),
+    placeholderData: keepPreviousData,
   })
+
+  return {
+    ...query,
+    recoverDefault: () =>
+      queryClient.invalidateQueries({
+        queryKey: [...materialListQueryKey, {}],
+        exact: true,
+        refetchType: 'all',
+      }),
+  }
 }
 
 export function useMaterialDetail(token: string, materialId: string) {

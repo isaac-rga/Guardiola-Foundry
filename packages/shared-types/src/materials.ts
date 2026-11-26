@@ -29,6 +29,12 @@ export interface ListMaterialsResponse {
   materials: MaterialSummary[]
 }
 
+export interface ListMaterialsQuery {
+  search?: string
+  materialColor?: MaterialColor
+  materialUse?: MaterialUse
+}
+
 export interface MaterialSearchItem {
   id: string
   name: string

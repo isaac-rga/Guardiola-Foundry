@@ -1,8 +1,16 @@
-import { Link } from '@tanstack/react-router'
+import {
+  materialColorSchema,
+  materialUseSchema,
+} from '@guardiola-foundry/shared-validation'
+import { Link, useRouter } from '@tanstack/react-router'
 import { ArrowRightIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 
 import { PageHeader } from '@/components/app/page-header'
+import { SessionExpiredSignInLink } from '@/components/app/session-expired-sign-in-link'
 import { StatusBadge } from '@/components/app/status-badge'
+import { TableFilters } from '@/components/app/table-filters'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import {
   Table,
@@ -16,7 +24,9 @@ import { useAppShell } from '@/features/app-shell/authenticated-app-shell'
 import { useMaterialList } from '@/features/materials/api/queries'
 import { MaterialsAreaNavigation } from '@/features/materials/components/materials-area-navigation'
 import { MaterialRelationshipDialog } from '@/features/materials/components/material-relationship-dialog'
+import { ApiRequestError } from '@/lib/api/transport'
 import type {
+  ListMaterialsQuery,
   MaterialColor,
   MaterialSummary,
   MaterialUnit,
@@ -24,15 +34,76 @@ import type {
 } from '@guardiola-foundry/shared-types'
 
 export function MaterialsPage({
+  filters,
+  onFiltersChange,
   onSelectedMaterialChange,
   selectedMaterialId,
 }: {
+  filters: ListMaterialsQuery
+  onFiltersChange: (
+    changes: ListMaterialsQuery,
+    options?: { replace?: boolean },
+  ) => void
   onSelectedMaterialChange: (materialId: string | undefined) => void
   selectedMaterialId: string | undefined
 }) {
   const { session } = useAppShell()
-  const materialsQuery = useMaterialList(session.token)
+  const { history } = useRouter()
+  const effectiveSearch = filters.search ?? ''
+  const [searchDraft, setSearchDraft] = useState<string>()
+  const submittedSearch = useRef<string>(undefined)
+  const searchValue = searchDraft ?? effectiveSearch
+  const normalizedSearch = searchValue.trim()
+  const isDebouncing = normalizedSearch !== effectiveSearch
+  const materialsQuery = useMaterialList(session.token, filters)
   const materials = materialsQuery.data?.materials ?? []
+  const hasFilters = Boolean(
+    filters.search || filters.materialColor || filters.materialUse,
+  )
+  const errorStatus =
+    materialsQuery.error instanceof ApiRequestError
+      ? materialsQuery.error.status
+      : undefined
+
+  useEffect(() => {
+    // Keep spaces in the draft when the URL acknowledges our own search update.
+    if (submittedSearch.current !== effectiveSearch) setSearchDraft(undefined)
+    submittedSearch.current = undefined
+  }, [effectiveSearch])
+
+  useEffect(() => {
+    const timeout = isDebouncing
+      ? window.setTimeout(() => {
+          submittedSearch.current = normalizedSearch
+          onFiltersChange(
+            { search: normalizedSearch || undefined },
+            { replace: true },
+          )
+        }, 250)
+      : undefined
+
+    const unsubscribe = history.subscribe(({ action }) => {
+      if (action.type === 'PUSH' || action.type === 'REPLACE') return
+      window.clearTimeout(timeout)
+      submittedSearch.current = undefined
+      setSearchDraft(undefined)
+    })
+
+    return () => {
+      window.clearTimeout(timeout)
+      unsubscribe()
+    }
+  }, [history, isDebouncing, normalizedSearch, onFiltersChange])
+
+  function clearFilters() {
+    if (errorStatus === 403) void materialsQuery.recoverDefault()
+    setSearchDraft('')
+    onFiltersChange({
+      search: undefined,
+      materialColor: undefined,
+      materialUse: undefined,
+    })
+  }
 
   return (
     <div className="space-y-6">
@@ -44,14 +115,67 @@ export function MaterialsPage({
       <MaterialsAreaNavigation />
 
       <Card>
-        <CardContent>
+        <CardContent className="space-y-5">
+          <TableFilters
+            search={{
+              label: 'Search Materials',
+              placeholder: 'Search Material Name or ID',
+              value: searchValue,
+              onChange: setSearchDraft,
+            }}
+            criteria={[
+              {
+                key: 'materialColor',
+                label: 'Material Color',
+                value: filters.materialColor,
+                valueLabel:
+                  filters.materialColor &&
+                  toMaterialColorLabel(filters.materialColor),
+                options: materialColorSchema.options.map((value) => ({
+                  value,
+                  label: toMaterialColorLabel(value),
+                })),
+                onChange: (value) =>
+                  onFiltersChange({
+                    materialColor: materialColorSchema.safeParse(value).data,
+                  }),
+              },
+              {
+                key: 'materialUse',
+                label: 'Material Use',
+                value: filters.materialUse,
+                valueLabel:
+                  filters.materialUse &&
+                  toMaterialUseLabel(filters.materialUse),
+                options: materialUseSchema.options.map((value) => ({
+                  value,
+                  label: toMaterialUseLabel(value),
+                })),
+                onChange: (value) =>
+                  onFiltersChange({
+                    materialUse: materialUseSchema.safeParse(value).data,
+                  }),
+              },
+            ]}
+            onClearAll={clearFilters}
+          />
+
+          {isDebouncing ||
+          (materialsQuery.isFetching && !materialsQuery.isLoading) ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              Updating Materials...
+            </p>
+          ) : null}
+
           {materialsQuery.isLoading ? (
             <p className="text-sm text-muted-foreground">
               Loading materials...
             </p>
           ) : null}
 
-          {materialsQuery.isError ? (
+          {materialsQuery.isError &&
+          errorStatus !== 401 &&
+          errorStatus !== 403 ? (
             <p
               className="rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
               role="alert"
@@ -62,21 +186,45 @@ export function MaterialsPage({
             </p>
           ) : null}
 
+          {errorStatus === 403 ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-border px-4 py-3"
+            >
+              <p>
+                You do not have permission to view this Materials selection.
+              </p>
+              <Button className="mt-3" variant="outline" onClick={clearFilters}>
+                Clear all
+              </Button>
+            </div>
+          ) : null}
+
+          {errorStatus === 401 ? (
+            <div role="alert">
+              <p>Your session has expired. Sign in again to continue.</p>
+              <SessionExpiredSignInLink className="mt-3" />
+            </div>
+          ) : null}
+
           {!materialsQuery.isLoading &&
           !materialsQuery.isError &&
           materials.length === 0 ? (
             <div className="rounded-[1.5rem] border border-dashed border-border/80 bg-muted/18 px-6 py-10 text-center">
               <p className="text-sm font-medium text-foreground">
-                No active materials found.
+                {hasFilters
+                  ? 'No Materials match this view.'
+                  : 'No active materials found.'}
               </p>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                Imported textile Materials will appear here after they have
-                valid linked Source data.
+                {hasFilters
+                  ? 'Clear search or filters to return to the active Materials catalog.'
+                  : 'Imported textile Materials will appear here after they have valid linked Source data.'}
               </p>
             </div>
           ) : null}
 
-          {materials.length > 0 ? (
+          {!materialsQuery.isError && materials.length > 0 ? (
             <Table>
               <TableHeader>
                 <TableRow>

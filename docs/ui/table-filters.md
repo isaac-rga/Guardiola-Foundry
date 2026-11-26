@@ -14,6 +14,7 @@ The current adoption matrix is:
 | --- | --- | --- |
 | Products | Lifecycle status, Product status, Product category, Collection, Include deleted | Top-level URL |
 | Sources | Textile family, Material link, Attention, Include retired | Top-level URL |
+| Materials | Material Color, Material Use | Top-level URL |
 | Bills of Materials | Kind, Include deleted | Top-level URL |
 | Pattern Sets | Include retired | Top-level URL |
 | Product Variants | Include deleted | Local to the embedded table |
@@ -69,6 +70,8 @@ Sources previously used an exclusive `status` parameter. Canonicalize legacy URL
 Each feature owns whether its search is local or remote. Remote search updates the input immediately, debounces requests by 250 ms, retains the previous rows while refreshing, and exposes a subtle accessible updating status. Only the effective debounced value is written to the URL.
 
 Products search is remote, matches Product name only, and is partial and case-insensitive. Send `search` and `includeDeleted` to the Products endpoint; lifecycle status, product status, category, and collection remain local projections over the returned result.
+
+Materials search matches a contiguous substring of Material Name or Material ID, ignoring case and accents. Send `search`, `materialColor`, and `materialUse` to the Materials list endpoint. It combines the criteria and returns active Materials in name order.
 
 ## Lifecycle visibility
 

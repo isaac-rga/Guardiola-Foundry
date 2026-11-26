@@ -9,14 +9,20 @@ import {
 } from '#modules/materials/materials_service'
 import {
   linkMaterialSourceRequestSchema,
+  listMaterialsQuerySchema,
   replacePreferredSourceRequestSchema,
   searchMaterialsQuerySchema,
 } from '@guardiola-foundry/shared-validation'
 import type { HttpContext } from '@adonisjs/core/http'
 
 export default class MaterialsController {
-  async index({ response }: HttpContext) {
-    return response.ok(await listMaterials())
+  async index({ request, response }: HttpContext) {
+    const query = listMaterialsQuerySchema.safeParse(request.qs())
+    if (!query.success) {
+      return response.unprocessableEntity({ message: 'Invalid Materials filters.' })
+    }
+
+    return response.ok(await listMaterials(query.data))
   }
 
   async show({ params, response }: HttpContext) {

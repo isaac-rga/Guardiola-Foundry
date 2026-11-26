@@ -1,26 +1,18 @@
-# Catalog sign-in recovery after a 401
+# Search and filter the Materials catalog
 
-Users can sign in again after a catalog session expires and reopen the catalog in the same tab. Products, Sources, Bills of Materials, Pattern Sets, and the Product Variants table use one session-expiration action. The change applies to catalog requests. The separate `/auth/me` verification race is outside Issue 08. [Issue 08](.scratch/table-filter-standard/issues/08-consolidate-catalog-authentication-failure-handling.md)
+Admins and Operators can find active Materials by name, Material ID, Material Color, and Material Use. The API returns one row per matching Material, in name order. The Bill of Materials (BOM) Material picker continues to use its own search.
 
-## One session-expiration action
+## Search and filter the active catalog
 
-The authenticated route supplies `expireSession` through the app shell. The action clears the local session and opens **Sign in**. It allows this navigation when local credentials are already absent. It ignores an expiry request if a different token is in storage or a sign-in navigation is already in progress. Sign-out and password change use the same action after the API call succeeds. [Authenticated route](apps/web/src/routes/app.tsx)
+The Materials page uses the shared `TableFilters` toolbar that Sources uses. The search input stays visible. The Filter menu accepts one Material Color and one Material Use. Remove a chip to clear one criterion or use `Clear all` to clear the search and all criteria. If the API returns no matches, the page prompts the user to clear search or filters. [Materials page](apps/web/src/features/materials/materials-page.tsx) · [Table filter standard](docs/ui/table-filters.md)
 
-| Catalog | Response to a `401` |
-| --- | --- |
-| Bills of Materials and Pattern Sets | Open **Sign in** automatically. The Product Variant candidate search in Bills of Materials uses the same action. |
-| Products and Sources | Show a shared **Sign in again** link. The action starts when the User selects the link. |
-| Product Variants | Show a **Sign in again** button in the embedded table. The parent Product page checks for unsaved changes before it calls the action. |
+`GET /materials` accepts the optional parameters `search`, `materialColor`, and `materialUse`. The API validates the parameters and returns `422` for invalid filter values. The service finds the search text as a contiguous substring of the Material Name or Material ID. The comparison ignores case and ignores accents in names. For example, `sïlk crepe` finds `Ivory Silk Crepe`, and `ivory crepe` does not match it. A Material must satisfy each criterion that the user sets. The existing query excludes soft-deleted Materials and keeps the Preferred Source summary in each row. [Query schema](packages/shared-validation/src/materials.ts) · [Controller](apps/api/app/modules/materials/controllers/materials_controller.ts) · [List service](apps/api/app/modules/materials/materials_service.ts)
 
-See the [automatic recovery hook](apps/web/src/features/app-shell/authenticated-app-shell.tsx), [shared link](apps/web/src/components/app/session-expired-sign-in-link.tsx), and [parent Product page](apps/web/src/features/products/product-edit-page.tsx).
+## Keep the applied view in the URL
 
-## Query cache for each authenticated session
+The route validates the search, filters, and selected Material ID. It removes invalid and unsupported parameters from the URL. Search input updates as the user types. After a 250 ms pause, the page replaces the current history entry with the applied search. Filter changes create history entries. Back and Forward restore the applied state and discard pending search text. Opening or closing the relationship dialog changes only `materialId`. [Materials route](apps/web/src/routes/app.materials.tsx) · [Materials page](apps/web/src/features/materials/materials-page.tsx)
 
-The authenticated route keys the session component by token. The app shell creates a TanStack Query client for that component with the app's default query options. The client stays in use as the User moves between authenticated pages in the same session. A new session gets a new client. Cached errors and late responses from the previous session stay with the previous client. This replaces the Pattern Sets cache removal that ran before sign-in. [Authenticated app shell](apps/web/src/features/app-shell/authenticated-app-shell.tsx) · [Pattern Set queries](apps/web/src/features/pattern-sets/api/queries.ts)
-
-## Permission recovery after a 403
-
-The catalog keeps the current session on a `403`. **Clear all** returns to the default catalog query. In the Product Variants table, this action restores the default rows and leaves the parent Product page usable. [Table Filter Standard](docs/ui/table-filters.md#authorization-and-errors) · [Product Variants table](apps/web/src/features/products/components/product-variants-card.tsx)
+The list query uses the applied criteria as part of its cache key. During a refresh, the table keeps its previous rows and announces `Updating Materials`. The API request contains the search and filter parameters. [List query](apps/web/src/features/materials/api/queries.ts) · [API client](apps/web/src/features/materials/api/endpoints.ts)
 
 ## Architecture Views
 
@@ -28,76 +20,74 @@ The catalog keeps the current session on a `403`. **Clear all** returns to the d
 
 ```mermaid
 flowchart LR
-  subgraph Web["Web · React"]
-    Auto["Bills of Materials and Pattern Sets pages<br/>Start automatic recovery"]
-    Manual["Products and Sources pages<br/>Show Sign in again"]
-    Link["Session Expired Sign-in Link<br/>Starts recovery on selection"]
-    Variants["Product Variants Card<br/>Shows Sign in again"]
-    Product["Product Edit Page<br/>Checks for unsaved changes"]
-    Shell["Authenticated App Shell<br/>Provides the session action and query cache"]
-    SignIn["Sign-in Page<br/>Starts a new authenticated session"]
-    Auto -->|Requests session expiry on 401| Shell
-    Manual -->|Renders| Link
-    Link -->|Requests session expiry| Shell
-    Variants -->|Asks to leave Product| Product
-    Product -->|Requests expiry after draft check| Shell
-    Shell -->|Opens through route navigation| SignIn
+  subgraph Web[Web application]
+    Toolbar["TableFilters<br/>Search, criteria, and active chips"]
+    Page["MaterialsPage<br/>URL state and catalog results"]
+    Dialog["MaterialRelationshipDialog<br/>Selected Material and Sources"]
+    Toolbar -->|Search and filter changes| Page
+    Page -->|Selected Material ID| Dialog
+    Dialog -->|Close| Page
   end
+  API[Materials API]
+  Page -->|Request matching rows| API
 ```
 
-### C4 Dynamic — Reopen Bills of Materials after session expiry
+### C4 Level 3 — API
+
+```mermaid
+flowchart LR
+  subgraph API[Materials API]
+    Controller["Materials controller<br/>Validate list parameters"]
+    Service["Materials service<br/>Search and filter active Materials"]
+    Controller -->|Validated criteria| Service
+  end
+  Database[(PostgreSQL)]
+  Service -->|Query matching Materials and Source links| Database
+```
+
+### C4 Dynamic — Filter the catalog and open a Material
 
 ```mermaid
 sequenceDiagram
   actor User
-  box Web
-    participant Catalog as Bills of Materials Catalog
-    participant Shell as Authenticated App Shell
-    participant SignIn as Sign-in Page
+  box Web application
+    participant Filters as TableFilters
+    participant Page as MaterialsPage
+    participant Dialog as MaterialRelationshipDialog
   end
-  box API
-    participant Guard as Bearer Auth Middleware
-    participant Auth as Auth Controller
-    participant Service as Auth Service
-    participant Bills as Bills of Materials Controller
-    participant DB as PostgreSQL
+  box Materials API
+    participant Controller as Materials controller
+    participant Service as Materials service
   end
-  Catalog->>Guard: Refresh with old token
-  Guard->>Service: Check token
-  Service->>DB: Look up session
-  DB-->>Service: No valid session
-  Service-->>Guard: Authentication failed
-  Guard-->>Catalog: 401
-  Catalog->>Shell: Request session expiry
-  Shell->>SignIn: Clear local session and open Sign in
-  User->>SignIn: Enter credentials
-  SignIn->>Auth: Request sign-in
-  Auth->>Service: Verify credentials and issue token
-  Service->>DB: Read User and store access token
-  Service-->>Auth: New session
-  Auth-->>SignIn: New session
-  SignIn->>Shell: Open authenticated app with new token
-  Note over Catalog,Shell: The app shell creates a new query cache for this session.
-  User->>Catalog: Reopen Bills of Materials
-  Catalog->>Guard: Request catalog with new token
-  Guard->>Bills: Forward authenticated request
-  Bills-->>Catalog: Catalog results
+  participant DB as PostgreSQL
+  User->>Filters: Enter search text or select a criterion
+  Filters->>Page: Update the draft or applied criterion
+  Page->>Page: Update the URL and retain rows during refresh
+  Page->>Controller: GET /materials with applied criteria
+  Controller->>Service: Pass validated criteria
+  Service->>DB: Query active Materials and Source links
+  DB-->>Service: Matching rows in name order
+  Service-->>Controller: Material summaries
+  Controller-->>Page: Filtered Material list
+  User->>Page: Open a matching Material
+  Page->>Dialog: Set materialId and keep the applied criteria
+  User->>Dialog: Close the detail
+  Dialog->>Page: Clear materialId and keep the applied criteria
 ```
 
 ## Focused Coverage
 
-- A Bills of Materials refresh returns `401` after the table has loaded. The User signs in again and reopens the catalog with the new session. A separate test releases a delayed `401` from the old session after the User signs in again. [Bills of Materials route tests](apps/web/src/routes/-bills-of-materials.test.tsx)
-- The Products **Sign in again** link works when local credentials are present or already absent. [Products route tests](apps/web/src/routes/-products.test.tsx)
-- A Product Variant `401` respects the Product draft confirmation. A `403` can be cleared without closing the session or losing the draft. [Product Variant route tests](apps/web/src/routes/-product-variants.test.tsx)
+- The list endpoint matches accented names and partial IDs, combines color and use, and treats `%` as literal text. It excludes a match based only on a Vendor name or on words that are not contiguous. The existing list suite also checks access and soft-deleted Materials. [API tests](apps/api/tests/functional/materials/list_materials.spec.ts)
+- The route sends search, color, and use to the API. It retains a space when the user pauses between words, restores the applied state on Back and Forward, and keeps filters when the detail opens and closes. The tests also check `Clear all` and a direct link with an unquoted numeric Material ID fragment. [Web tests](apps/web/src/routes/-materials.test.tsx)
 
 ## Focused Verification
 
-- The Issue 08 implementation run passed 155 tests across 10 web suites. Web type checking, lint on the changed files, and both independent reviews passed. Vitest reported React `act(...)` and router warnings. [Issue 08 verification](.scratch/table-filter-standard/issues/08-consolidate-catalog-authentication-failure-handling.md#verification)
-- A browser check with an isolated API fixture verified the five `401` interactions, sign-in and reopening of Bills of Materials in the same tab, and **Clear all** after a `403` on all five tables. [Browser scenarios](.scratch/table-filter-standard/issues/08-consolidate-catalog-authentication-failure-handling.md#verification)
-- A handoff rerun on the current diff passed four focused sign-in and permission tests across the Products, Sources, and Product Variants route suites.
+- `node ace test functional --files=list_materials --reporter=dot` in `apps/api` passed 13 tests.
+- `vitest run src/routes/-materials.test.tsx src/features/materials/api/queries.test.tsx` in `apps/web` passed 20 tests.
+- The complete API and web suites passed 213 tests each. API and web type checks and lint for the changed files passed.
+- The local browser found `Ivory Silk Crepe` for `sïlk crepe`. Both filter chips remained visible after opening and closing the Material detail.
 
 ## Scope Boundaries
 
-- The API and its authorization rules stay the same. Catalogs still own their filters, queries, and default results.
-- The `/auth/me` bootstrap stays as it was. An overlapping session check can still interfere with a newer sign-in. Issue 08 covers cached and late catalog responses.
-- The full `pnpm quality` gate is reserved for the human and CI.
+- Material Unit stays fixed to Meter. The catalog supports the two Material criteria above. The separate BOM Material picker keeps its existing search and ranking.
+- TanStack Router can change unquoted numeric notation in a hand-written URL before validation. For example, `?search=1e3` can become `1000`. Links generated by the toolbar preserve the entered text.

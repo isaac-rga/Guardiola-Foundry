@@ -2,6 +2,7 @@ import type {
   GetMaterialResponse,
   LinkMaterialSourceRequest,
   LinkMaterialSourceResponse,
+  ListMaterialsQuery,
   ListMaterialsResponse,
   MaterialDetail,
   MaterialPreferredSourceSummary,
@@ -20,6 +21,16 @@ export const materialUseSchema = z.enum(['base-fabric', 'structure', 'lace'])
 export const materialColorSchema = z.enum(['ivory', 'champagne', 'white'])
 
 export const materialUnitSchema = z.literal('meter')
+
+export const listMaterialsQuerySchema = z.object({
+  search: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value || undefined),
+  materialColor: materialColorSchema.optional(),
+  materialUse: materialUseSchema.optional(),
+}) satisfies z.ZodType<ListMaterialsQuery>
 
 export const materialPreferredSourceSummarySchema = z.object({
   id: z.string().min(1),

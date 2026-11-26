@@ -12,6 +12,7 @@ import type {
   GetMaterialResponse,
   LinkMaterialSourceRequest,
   LinkMaterialSourceResponse,
+  ListMaterialsQuery,
   ListMaterialsResponse,
   ReplacePreferredSourceRequest,
   ReplacePreferredSourceResponse,
@@ -27,18 +28,34 @@ import {
 
 export async function listMaterials(
   token: string,
+  filters: ListMaterialsQuery,
+  signal?: AbortSignal,
 ): Promise<ListMaterialsResponse> {
-  const response = await fetch(resolveApiUrl('/materials'), {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${token}`,
+  const searchParams = new URLSearchParams()
+  if (filters.search) searchParams.set('search', filters.search)
+  if (filters.materialColor)
+    searchParams.set('materialColor', filters.materialColor)
+  if (filters.materialUse) searchParams.set('materialUse', filters.materialUse)
+
+  const query = searchParams.toString()
+  const response = await fetch(
+    resolveApiUrl(`/materials${query ? `?${query}` : ''}`),
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      signal,
     },
-  })
+  )
 
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to load materials.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to load materials.'),
+      response.status,
+    )
   }
 
   return listMaterialsResponseSchema.parse(body)
