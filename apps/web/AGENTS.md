@@ -83,6 +83,7 @@ Before implementing or modifying frontend behavior, consult the appropriate Cont
 
 ### Context Ingestion Mapping
 Do not browse randomly. Use specific subpaths directly based on the architectural layer you are touching:
+- Choosing native HTML, CSS, or browser APIs and checking browser support or fallbacks → Modern Web Guidance.
 - Route files, navigation, loaders, search params, and route generation → TanStack Router.
 - Server state, caching, invalidation, queries, and mutations → TanStack Query.
 - Tables, column definitions, row models, sorting, filtering, and table state → TanStack Table.
