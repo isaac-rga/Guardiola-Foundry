@@ -78,13 +78,13 @@ The current branch is `feature/materials` at `eb1112a`. Recent commits show a de
 - Web routes should stay thin and hand off to feature pages under `apps/web/src/features`.
 - API modules are vertical slices under `apps/api/app/modules/<domain>` with controllers and services backed by Lucid models.
 - Simple MVP and CRUD flows should stay layered unless `docs/adr/architecture-policy.md` says the business rules justify hexagonal/DDD structure.
-- Preserve domain vocabulary from `CONTEXT.md` and [Domain Concepts](./domain.md); avoid renaming Product/Material/Source/Supply concepts casually.
+- Preserve domain vocabulary from `GLOSSARY.md` and [Domain Concepts](./domain.md); avoid renaming Product/Material/Source/Supply concepts casually.
 - Before changing a feature, read the relevant `.scratch/<feature>/PRD.md`, issue file, `changes.md`, source files, and tests.
 
 ## Backlog
 
-- Inventory — source anchors: `CONTEXT.md`, `apps/web/src/routes/app.inventory.tsx`, `apps/web/src/features/app-shell/workspace-pages.tsx`; deferred because it is currently an authenticated placeholder with glossary language but no persisted workflow.
-- Bills of Materials — source anchors: `CONTEXT.md`, `apps/web/src/routes/app.bills-of-materials.tsx`, `.scratch/materials/PRD.md`; deferred because Materials are being prepared for future BOM usage, but BOM creation/display is out of scope.
+- Inventory — source anchors: `GLOSSARY.md`, `apps/web/src/routes/app.inventory.tsx`, `apps/web/src/features/app-shell/workspace-pages.tsx`; deferred because it is currently an authenticated placeholder with glossary language but no persisted workflow.
+- Bills of Materials — source anchors: `GLOSSARY.md`, `apps/web/src/routes/app.bills-of-materials.tsx`, `.scratch/materials/PRD.md`; deferred because Materials are being prepared for future BOM usage, but BOM creation/display is out of scope.
 - Supplies and Tools — source anchors: `docs/adr/0002-separate-materials-and-supplies.md`, `.scratch/materials/PRD.md`; deferred because textile Materials are intentionally separate from non-textile production inputs.
 - Source management — source anchors: `.scratch/materials/PRD.md`, `changes.md`, `apps/api/app/models/material_source.ts`; deferred because Sources are persisted only to support the first Materials list.
 - Materials mutations and import UI — source anchors: `.scratch/materials/PRD.md`, `apps/api/app/modules/materials/materials_importer.ts`; deferred because the first Materials slice is read-only listing from seeded/imported data.

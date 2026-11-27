@@ -10,7 +10,7 @@ Resolve the domain and product decisions needed to describe a Bills of Materials
 
 - Work this map one decision ticket at a time with the `grilling` and `domain-modeling` skills; use `prototype` for the Builder and catalog interaction tickets.
 - This map plans the route. It does not publish the implementation PRD, create implementation issues, or build production code.
-- The established language lives in [`CONTEXT.md`](../../CONTEXT.md): `BOM Template`, `BOM Implementation`, `BOM Line`, `Pattern Set`, and `Product Variant`.
+- The established language lives in [`GLOSSARY.md`](../../GLOSSARY.md): `BOM Template`, `BOM Implementation`, `BOM Line`, `Pattern Set`, and `Product Variant`.
 - A BOM Template may be associated with one Product, and the product experience should strongly recommend that association without requiring it.
 - Creating a Template from another Bill of Materials produces an independent copy with its own identity and recorded origin; it does not change the source BOM's kind or propagate later edits.
 - Template and Implementation use one discriminated Bill of Materials model with a permanent kind and strict kind-specific relationships: a Template has no Product Variant and may have a Product, while an Implementation requires a Product Variant and does not duplicate its Product relationship.

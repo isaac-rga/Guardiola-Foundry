@@ -15,7 +15,7 @@ Use this map to move from the wiki to source files. It complements [Architecture
 - `package.json` — root scripts for dev, build, lint, typecheck, tests, and database commands.
 - `pnpm-workspace.yaml` — workspace package discovery.
 - `changes.md` — latest slice handoff note; recent branch commits contain earlier snapshots that explain Product and Materials progression.
-- `CONTEXT.md` — canonical business vocabulary summarized in [Domain Concepts](./domain.md).
+- `GLOSSARY.md` — canonical business vocabulary summarized in [Domain Concepts](./domain.md).
 - `docs/adr/0001-token-based-auth.md` — auth/session design.
 - `docs/adr/0002-separate-materials-and-supplies.md` — Materials vs Supplies and Preferred Source decisions.
 - `docs/adr/architecture-policy.md` — layered-vs-hexagonal policy used by [Architecture](./architecture.md).

@@ -7,7 +7,7 @@ tags: [domain, products, materials, auth, erp]
 
 # Guardiola Foundry Domain Concepts
 
-The canonical vocabulary lives in `CONTEXT.md`. This page summarizes the concepts that are implemented, planned, or important for current code. Keep changes aligned with [Workflows](./workflows.md), [Architecture](./architecture.md), and shared contracts in `packages/shared-types` / `packages/shared-validation`.
+The canonical vocabulary lives in `GLOSSARY.md`. This page summarizes the concepts that are implemented, planned, or important for current code. Keep changes aligned with [Workflows](./workflows.md), [Architecture](./architecture.md), and shared contracts in `packages/shared-types` / `packages/shared-validation`.
 
 ## Identity and access
 
