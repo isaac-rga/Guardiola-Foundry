@@ -15,6 +15,45 @@ describe('authenticated app shell routes', () => {
     vi.restoreAllMocks()
   })
 
+  it('redirects visitors with an active session from the public home to the app', async () => {
+    seedStoredSession()
+    mockCurrentSession()
+    const router = createTestRouter('/')
+
+    renderWithProviders(router)
+
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/app')
+    expect(router.history.length).toBe(1)
+  })
+
+  it('shows the public home when there is no stored session', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const router = createTestRouter('/')
+
+    renderWithProviders(router)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Guardiola Foundry' })
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('shows the public home when the server rejects the stored session', async () => {
+    seedStoredSession()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 401 }))
+    const router = createTestRouter('/')
+
+    renderWithProviders(router)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Guardiola Foundry' })
+    ).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toBeNull()
+  })
+
   it('redirects unauthenticated visitors to sign-in before shell content renders', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     const router = createTestRouter('/app')
