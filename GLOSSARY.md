@@ -168,20 +168,44 @@ _Avoid_: Stock, Availability
 A physical location in the warehouse where Inventory for a Material is held. A Warehouse Position describes where stock is, not what Product it belongs to.
 _Avoid_: Bin, Slot, Shelf
 
+**Production Order**:
+The Foundry record for one sold garment or accessory to be manufactured, with at most one non-deleted BOM Implementation. Production is managed in Monday.com, and Foundry defines the Material Requirements for the piece through its BOM Implementation.
+_Avoid_: Sales Order, Production Batch
+
+**Production Order Number**:
+The unique sequential number assigned to a Production Order. It distinguishes orders even when their descriptive names or Store References repeat.
+_Avoid_: Order Name, Sales Order Number
+
+**Archived Production Order**:
+A Production Order moved out of ordinary use after production is complete, while retaining its BOM Implementation and Material Requirements for reference.
+_Avoid_: Cancelled Order, Deleted Order
+
+**Store Reference**:
+The optional reference a retailer supplies for a Production Order, usually the bride's name or the retailer's order number.
+_Avoid_: Production Order Number
+
+**Material Requirement**:
+A Material and quantity needed to manufacture the piece in a Production Order, as defined in its BOM Implementation. A requirement can be defined independently of Inventory availability.
+_Avoid_: Material Assignment, Inventory Reservation
+
+**Material Assignment**:
+The designation of existing Inventory to fulfill a Material Requirement for a Production Order.
+_Avoid_: Material Requirement
+
 **Bill of Materials**:
-A named, independently identified, ordered definition of inputs and construction context used to build a Product. A Bill of Materials has a permanent kind—BOM Template or BOM Implementation—and belongs to Product structure rather than Inventory.
+A named, independently identified, ordered definition of inputs and construction context. Its kind is either BOM Template, for reusable Product or Product Variant construction, or BOM Implementation, for a specific Production Order.
 _Avoid_: Recipe, Formula, BOM Sheet
 
 **BOM Template**:
-A reusable Bill of Materials configuration that may be associated permanently with one Product, while each Product may have at most one non-deleted associated BOM Template. It may be created independently or by copying another Bill of Materials; the copy preserves its origin but evolves independently.
+A reusable Bill of Materials configuration that may stand alone or be associated directly with one Product or one Product Variant. Each Product and each Product Variant may have at most one non-deleted BOM Template directly associated with it.
 _Avoid_: BOM Configuration, Shared Product Template
 
 **BOM Implementation**:
-A concrete Bill of Materials that belongs permanently to one Product Variant and is identified by a BOM Typification distinct from the Variant's commercial name. It may be saved progressively before its BOM Lines are resolved, and a Product Variant may have at most one non-deleted BOM Implementation.
+A concrete Bill of Materials that belongs to a Production Order and defines its Material Requirements. It can be created from scratch and saved progressively before its BOM Lines are resolved.
 _Avoid_: BOM Instance, Implemented Template
 
 **BOM Typification**:
-The user-assigned construction-oriented name of a BOM Implementation, such as Jackie - Blush - Chapel Train. It is distinct from the current commercial name of its Product Variant and is unique among that Product's non-deleted BOM Implementations.
+The construction-oriented name of a BOM Implementation for a Production Order, such as 1042 · Jackie – Blush – Chapel Train.
 _Avoid_: Product Variant Name, SKU, Automatic Typification
 
 **BOM Origin**:
@@ -189,7 +213,7 @@ The immediate Bill of Materials from which another Bill of Materials was copied.
 _Avoid_: Live Parent BOM, Inherited BOM, BOM History
 
 **BOM Derivation**:
-The one-time creation of a new Bill of Materials from the current state of an existing one. It records an informational immediate BOM Origin while the result receives its own identity and otherwise behaves and evolves independently.
+The one-time creation of a new Bill of Materials from the current state of an existing one, including from a BOM Template to a BOM Implementation or from a BOM Implementation to a BOM Template. The result records its immediate BOM Origin, has its own identity, and evolves independently.
 _Avoid_: Untracked Duplicate, BOM Inheritance, BOM Synchronization
 
 **BOM Line**:
@@ -249,9 +273,9 @@ The non-blocking condition of a BOM Line whose selected Pattern Set is Retired. 
 _Avoid_: Incomplete BOM Line, Pattern Error, BOM Status
 
 **Product Variant**:
-A commercially named, constructively distinct realization that belongs permanently to one Product, such as Jackie Showroom. A Product begins with an Active Product Variant named `Base`; `Base` is an initial, renamable name rather than a separate Variant type, names are unique among that Product's non-deleted Variants, and a Variant may exist without a BOM Implementation and is not a historical revision.
+A commercially named, constructively distinct realization that belongs permanently to one Product, such as Jackie Showroom, and can have a BOM Template. A Product begins with an Active, renamable Product Variant named `Base`, and names are unique among that Product's non-deleted Variants.
 _Avoid_: Product Version, Product Revision, SKU
 
 **Product Variant Status**:
-The independent availability state of a Product Variant, limited to `Active` or `Inactive` and defaulting to `Active`. An Inactive Variant retains its BOM Implementation but cannot receive one, while an unavailable parent Product also makes the Variant unavailable for new BOM work.
+The independent availability state of a Product Variant, limited to `Active` or `Inactive` and defaulting to `Active`. The availability of its parent Product also affects whether the Variant is available for new BOM work.
 _Avoid_: Product Status, Lifecycle Status, Draft Variant
