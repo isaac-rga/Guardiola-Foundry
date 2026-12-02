@@ -37,6 +37,7 @@ import { cn } from '@/lib/utils'
 import type { AuthSessionResponse, ChangePasswordRequest } from '@guardiola-foundry/shared-types'
 import {
   Boxes,
+  ClipboardList,
   Factory,
   House,
   Package,
@@ -73,6 +74,7 @@ type NavigationItem = {
     | '/app/inventory'
     | '/app/pattern-sets'
     | '/app/bills-of-materials'
+    | '/app/production-orders'
 }
 
 const appShellContext = createContext<AppShellContextValue | null>(null)
@@ -85,6 +87,7 @@ const primaryNavigation: NavigationItem[] = [
   { icon: Factory, label: 'Inventory', to: '/app/inventory' },
   { icon: Scissors, label: 'Pattern Sets', to: '/app/pattern-sets' },
   { icon: Shapes, label: 'Bills of Materials', to: '/app/bills-of-materials' },
+  { icon: ClipboardList, label: 'Production Orders', to: '/app/production-orders' },
 ]
 
 export function AuthenticatedAppShell({

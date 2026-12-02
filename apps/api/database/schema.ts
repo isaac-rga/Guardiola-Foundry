@@ -324,6 +324,17 @@ export class ProductVariantSchema extends BaseModel {
   declare updatedAt: DateTime
 }
 
+export class ProductionOrderSchema extends BaseModel {
+  static $columns = ['id', 'name', 'storeReference'] as const
+  $columns = ProductionOrderSchema.$columns
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare name: string
+  @column()
+  declare storeReference: string | null
+}
+
 export class ProductSchema extends BaseModel {
   static $columns = ['collectionId', 'createdAt', 'createdByUserId', 'deletedAt', 'id', 'lifecycleStatus', 'name', 'productCategory', 'productImageFileName', 'productImageStorageKey', 'productStatus', 'publicId', 'shortDescription', 'updatedAt'] as const
   $columns = ProductSchema.$columns

@@ -16,6 +16,7 @@ import { Route as AppIndexRouteImport } from './routes/app.index'
 import { Route as AppUserSettingsRouteImport } from './routes/app.user-settings'
 import { Route as AppSourcesRouteImport } from './routes/app.sources'
 import { Route as AppProductsRouteImport } from './routes/app.products'
+import { Route as AppProductionOrdersRouteImport } from './routes/app.production-orders'
 import { Route as AppPatternSetsRouteImport } from './routes/app.pattern-sets'
 import { Route as AppMaterialsRouteImport } from './routes/app.materials'
 import { Route as AppInventoryRouteImport } from './routes/app.inventory'
@@ -25,6 +26,7 @@ import { Route as AppProductsIndexRouteImport } from './routes/app.products.inde
 import { Route as AppSourcesNewRouteImport } from './routes/app.sources.new'
 import { Route as AppSourcesSourceIdRouteImport } from './routes/app.sources.$sourceId'
 import { Route as AppProductsProductIdRouteImport } from './routes/app.products.$productId'
+import { Route as AppProductionOrdersOrderNumberRouteImport } from './routes/app.production-orders_.$orderNumber'
 import { Route as AppSourcesSourceIdEditRouteImport } from './routes/app.sources.$sourceId_.edit'
 
 const SignInRoute = SignInRouteImport.update({
@@ -60,6 +62,11 @@ const AppSourcesRoute = AppSourcesRouteImport.update({
 const AppProductsRoute = AppProductsRouteImport.update({
   id: '/products',
   path: '/products',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProductionOrdersRoute = AppProductionOrdersRouteImport.update({
+  id: '/production-orders',
+  path: '/production-orders',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPatternSetsRoute = AppPatternSetsRouteImport.update({
@@ -107,6 +114,12 @@ const AppProductsProductIdRoute = AppProductsProductIdRouteImport.update({
   path: '/$productId',
   getParentRoute: () => AppProductsRoute,
 } as any)
+const AppProductionOrdersOrderNumberRoute =
+  AppProductionOrdersOrderNumberRouteImport.update({
+    id: '/production-orders_/$orderNumber',
+    path: '/production-orders/$orderNumber',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppSourcesSourceIdEditRoute = AppSourcesSourceIdEditRouteImport.update({
   id: '/$sourceId_/edit',
   path: '/$sourceId/edit',
@@ -121,10 +134,12 @@ export interface FileRoutesByFullPath {
   '/app/inventory': typeof AppInventoryRoute
   '/app/materials': typeof AppMaterialsRoute
   '/app/pattern-sets': typeof AppPatternSetsRoute
+  '/app/production-orders': typeof AppProductionOrdersRoute
   '/app/products': typeof AppProductsRouteWithChildren
   '/app/sources': typeof AppSourcesRouteWithChildren
   '/app/user-settings': typeof AppUserSettingsRoute
   '/app/': typeof AppIndexRoute
+  '/app/production-orders/$orderNumber': typeof AppProductionOrdersOrderNumberRoute
   '/app/products/$productId': typeof AppProductsProductIdRoute
   '/app/sources/$sourceId': typeof AppSourcesSourceIdRoute
   '/app/sources/new': typeof AppSourcesNewRoute
@@ -139,8 +154,10 @@ export interface FileRoutesByTo {
   '/app/inventory': typeof AppInventoryRoute
   '/app/materials': typeof AppMaterialsRoute
   '/app/pattern-sets': typeof AppPatternSetsRoute
+  '/app/production-orders': typeof AppProductionOrdersRoute
   '/app/user-settings': typeof AppUserSettingsRoute
   '/app': typeof AppIndexRoute
+  '/app/production-orders/$orderNumber': typeof AppProductionOrdersOrderNumberRoute
   '/app/products/$productId': typeof AppProductsProductIdRoute
   '/app/sources/$sourceId': typeof AppSourcesSourceIdRoute
   '/app/sources/new': typeof AppSourcesNewRoute
@@ -157,10 +174,12 @@ export interface FileRoutesById {
   '/app/inventory': typeof AppInventoryRoute
   '/app/materials': typeof AppMaterialsRoute
   '/app/pattern-sets': typeof AppPatternSetsRoute
+  '/app/production-orders': typeof AppProductionOrdersRoute
   '/app/products': typeof AppProductsRouteWithChildren
   '/app/sources': typeof AppSourcesRouteWithChildren
   '/app/user-settings': typeof AppUserSettingsRoute
   '/app/': typeof AppIndexRoute
+  '/app/production-orders_/$orderNumber': typeof AppProductionOrdersOrderNumberRoute
   '/app/products/$productId': typeof AppProductsProductIdRoute
   '/app/sources/$sourceId': typeof AppSourcesSourceIdRoute
   '/app/sources/new': typeof AppSourcesNewRoute
@@ -178,10 +197,12 @@ export interface FileRouteTypes {
     | '/app/inventory'
     | '/app/materials'
     | '/app/pattern-sets'
+    | '/app/production-orders'
     | '/app/products'
     | '/app/sources'
     | '/app/user-settings'
     | '/app/'
+    | '/app/production-orders/$orderNumber'
     | '/app/products/$productId'
     | '/app/sources/$sourceId'
     | '/app/sources/new'
@@ -196,8 +217,10 @@ export interface FileRouteTypes {
     | '/app/inventory'
     | '/app/materials'
     | '/app/pattern-sets'
+    | '/app/production-orders'
     | '/app/user-settings'
     | '/app'
+    | '/app/production-orders/$orderNumber'
     | '/app/products/$productId'
     | '/app/sources/$sourceId'
     | '/app/sources/new'
@@ -213,10 +236,12 @@ export interface FileRouteTypes {
     | '/app/inventory'
     | '/app/materials'
     | '/app/pattern-sets'
+    | '/app/production-orders'
     | '/app/products'
     | '/app/sources'
     | '/app/user-settings'
     | '/app/'
+    | '/app/production-orders_/$orderNumber'
     | '/app/products/$productId'
     | '/app/sources/$sourceId'
     | '/app/sources/new'
@@ -282,6 +307,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProductsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/app/production-orders': {
+      id: '/app/production-orders'
+      path: '/production-orders'
+      fullPath: '/app/production-orders'
+      preLoaderRoute: typeof AppProductionOrdersRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/app/pattern-sets': {
       id: '/app/pattern-sets'
       path: '/pattern-sets'
@@ -345,6 +377,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProductsProductIdRouteImport
       parentRoute: typeof AppProductsRoute
     }
+    '/app/production-orders_/$orderNumber': {
+      id: '/app/production-orders_/$orderNumber'
+      path: '/production-orders/$orderNumber'
+      fullPath: '/app/production-orders/$orderNumber'
+      preLoaderRoute: typeof AppProductionOrdersOrderNumberRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/app/sources/$sourceId_/edit': {
       id: '/app/sources/$sourceId_/edit'
       path: '/$sourceId/edit'
@@ -392,10 +431,12 @@ interface AppRouteChildren {
   AppInventoryRoute: typeof AppInventoryRoute
   AppMaterialsRoute: typeof AppMaterialsRoute
   AppPatternSetsRoute: typeof AppPatternSetsRoute
+  AppProductionOrdersRoute: typeof AppProductionOrdersRoute
   AppProductsRoute: typeof AppProductsRouteWithChildren
   AppSourcesRoute: typeof AppSourcesRouteWithChildren
   AppUserSettingsRoute: typeof AppUserSettingsRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppProductionOrdersOrderNumberRoute: typeof AppProductionOrdersOrderNumberRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -403,10 +444,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppInventoryRoute: AppInventoryRoute,
   AppMaterialsRoute: AppMaterialsRoute,
   AppPatternSetsRoute: AppPatternSetsRoute,
+  AppProductionOrdersRoute: AppProductionOrdersRoute,
   AppProductsRoute: AppProductsRouteWithChildren,
   AppSourcesRoute: AppSourcesRouteWithChildren,
   AppUserSettingsRoute: AppUserSettingsRoute,
   AppIndexRoute: AppIndexRoute,
+  AppProductionOrdersOrderNumberRoute: AppProductionOrdersOrderNumberRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

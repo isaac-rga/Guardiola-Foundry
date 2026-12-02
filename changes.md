@@ -1,18 +1,24 @@
-# Search and filter the Materials catalog
+# Register, browse, and edit Production Orders
 
-Admins and Operators can find active Materials by name, Material ID, Material Color, and Material Use. The API returns one row per matching Material, in name order. The Bill of Materials (BOM) Material picker continues to use its own search.
+Operators can register one Production Order for each sold dress or accessory. They can open the saved order from the list and correct its name or Store Reference. An order can be registered before a BOM Implementation or a catalog association is available. [Completed issue](.scratch/production-orders/issues/01-register-and-browse-production-orders.md) · [Domain glossary](GLOSSARY.md)
 
-## Search and filter the active catalog
+## Register a piece and assign its order number
 
-The Materials page uses the shared `TableFilters` toolbar that Sources uses. The search input stays visible. The Filter menu accepts one Material Color and one Material Use. Remove a chip to clear one criterion or use `Clear all` to clear the search and all criteria. If the API returns no matches, the page prompts the user to clear search or filters. [Materials page](apps/web/src/features/materials/materials-page.tsx) · [Table filter standard](docs/ui/table-filters.md)
+The registration dialog requires a descriptive name. Store Reference is optional text, so `0042` keeps its leading zeroes. The shared schema trims both fields. The API stores an omitted or blank reference as `null`. Names and Store References can repeat. [Order dialog](apps/web/src/features/production-orders/components/production-order-dialog.tsx) · [Shared validation](packages/shared-validation/src/production-orders.ts)
 
-`GET /materials` accepts the optional parameters `search`, `materialColor`, and `materialUse`. The API validates the parameters and returns `422` for invalid filter values. The service finds the search text as a contiguous substring of the Material Name or Material ID. The comparison ignores case and ignores accents in names. For example, `sïlk crepe` finds `Ivory Silk Crepe`, and `ivory crepe` does not match it. A Material must satisfy each criterion that the user sets. The existing query excludes soft-deleted Materials and keeps the Preferred Source summary in each row. [Query schema](packages/shared-validation/src/materials.ts) · [Controller](apps/api/app/modules/materials/controllers/materials_controller.ts) · [List service](apps/api/app/modules/materials/materials_service.ts)
+PostgreSQL assigns the integer primary key from a sequence during insert. The API returns this key as the Production Order Number. Two concurrent registrations get distinct numbers, even when their names and Store References match. [Migration](apps/api/database/migrations/1789956800000_create_production_orders_table.ts) · [Order service](apps/api/app/modules/production_orders/services/production_orders_service.ts)
 
-## Keep the applied view in the URL
+## Browse orders and open the detail
 
-The route validates the search, filters, and selected Material ID. It removes invalid and unsupported parameters from the URL. Search input updates as the user types. After a 250 ms pause, the page replaces the current history entry with the applied search. Filter changes create history entries. Back and Forward restore the applied state and discard pending search text. Opening or closing the relationship dialog changes only `materialId`. [Materials route](apps/web/src/routes/app.materials.tsx) · [Materials page](apps/web/src/features/materials/materials-page.tsx)
+The authenticated menu opens the Production Orders list. The API returns orders by number in descending order. The list uses the same card inset as Materials and Sources. The shared table supplies cell spacing and horizontal scrolling. Names and references can wrap, and row height follows the content. [App menu](apps/web/src/features/app-shell/authenticated-app-shell.tsx) · [Orders page](apps/web/src/features/production-orders/production-orders-page.tsx) · [Data Table Standard](docs/ui/data-tables.md)
 
-The list query uses the applied criteria as part of its cache key. During a refresh, the table keeps its previous rows and announces `Updating Materials`. The API request contains the search and filter parameters. [List query](apps/web/src/features/materials/api/queries.ts) · [API client](apps/web/src/features/materials/api/endpoints.ts)
+The list and detail display at least five digits. For example, order `1` shows as `00001`, and `100042` shows in full. The detail link still uses `/app/production-orders/1`. The detail route removes leading zeroes from a numeric path parameter before it loads the order. [Number format](apps/web/src/features/production-orders/format-production-order-number.ts) · [Detail route](apps/web/src/routes/app.production-orders_.$orderNumber.tsx) · [Detail page](apps/web/src/features/production-orders/production-order-detail-page.tsx)
+
+## Save corrections and refresh the list
+
+The detail page opens the same dialog with the saved name and Store Reference. The API update writes these two fields and keeps the assigned number. All four order endpoints require authentication. Invalid save data returns `422`. A numeric order lookup outside the stored range, or for a missing record, returns `404`. [API routes](apps/api/start/routes.ts) · [Order controller](apps/api/app/modules/production_orders/controllers/production_orders_controller.ts) · [Order service](apps/api/app/modules/production_orders/services/production_orders_service.ts)
+
+After a save, the Web app cancels a pending list read before it requests fresh rows. For an edit, it also cancels a pending detail read before it stores the saved response in the detail cache. This keeps a response that started before the save from hiding the new order or restoring old values on screen. [Order queries](apps/web/src/features/production-orders/api/queries.ts) · [API requests](apps/web/src/features/production-orders/api/endpoints.ts)
 
 ## Architecture Views
 
@@ -21,73 +27,93 @@ The list query uses the applied criteria as part of its cache key. During a refr
 ```mermaid
 flowchart LR
   subgraph Web[Web application]
-    Toolbar["TableFilters<br/>Search, criteria, and active chips"]
-    Page["MaterialsPage<br/>URL state and catalog results"]
-    Dialog["MaterialRelationshipDialog<br/>Selected Material and Sources"]
-    Toolbar -->|Search and filter changes| Page
-    Page -->|Selected Material ID| Dialog
-    Dialog -->|Close| Page
+    List[Production Orders list]
+    Detail[Production Order detail]
+    Dialog[Register and edit dialog]
+    List -->|Open order| Detail
+    List -->|Register piece| Dialog
+    Detail -->|Edit order metadata| Dialog
   end
-  API[Materials API]
-  Page -->|Request matching rows| API
+  API[Production Orders API]
+  List -->|Read orders| API
+  Detail -->|Read one order| API
+  Dialog -->|Save name and Store Reference| API
 ```
 
 ### C4 Level 3 — API
 
 ```mermaid
 flowchart LR
-  subgraph API[Materials API]
-    Controller["Materials controller<br/>Validate list parameters"]
-    Service["Materials service<br/>Search and filter active Materials"]
-    Controller -->|Validated criteria| Service
+  Web[Web application]
+  subgraph API[AdonisJS API]
+    Auth[Bearer authentication middleware]
+    Orders[Production Orders controller]
+    Service[Production Orders service]
+    Auth -->|Allow authenticated requests| Orders
+    Orders -->|Pass validated save fields or order number| Service
   end
-  Database[(PostgreSQL)]
-  Service -->|Query matching Materials and Source links| Database
+  DB[(PostgreSQL production_orders)]
+  Web -->|Send order request| Auth
+  Service -->|Read or save through Lucid| DB
 ```
 
-### C4 Dynamic — Filter the catalog and open a Material
+### C4 Dynamic — Register, open, and edit an order
 
 ```mermaid
 sequenceDiagram
-  actor User
+  actor Operator
   box Web application
-    participant Filters as TableFilters
-    participant Page as MaterialsPage
-    participant Dialog as MaterialRelationshipDialog
+    participant List as Production Orders list
+    participant Dialog as Register and edit dialog
+    participant Detail as Production Order detail
   end
-  box Materials API
-    participant Controller as Materials controller
-    participant Service as Materials service
+  box AdonisJS API
+    participant Controller as Production Orders controller
+    participant Service as Production Orders service
   end
   participant DB as PostgreSQL
-  User->>Filters: Enter search text or select a criterion
-  Filters->>Page: Update the draft or applied criterion
-  Page->>Page: Update the URL and retain rows during refresh
-  Page->>Controller: GET /materials with applied criteria
-  Controller->>Service: Pass validated criteria
-  Service->>DB: Query active Materials and Source links
-  DB-->>Service: Matching rows in name order
-  Service-->>Controller: Material summaries
-  Controller-->>Page: Filtered Material list
-  User->>Page: Open a matching Material
-  Page->>Dialog: Set materialId and keep the applied criteria
-  User->>Dialog: Close the detail
-  Dialog->>Page: Clear materialId and keep the applied criteria
+  Operator->>List: Open Production Orders
+  Operator->>List: Select Register Production Order
+  List->>Dialog: Open registration
+  Operator->>Dialog: Submit name and optional Store Reference
+  Dialog->>Controller: POST /production-orders
+  Controller->>Service: Pass validated fields
+  Service->>DB: Insert order and assign number
+  DB-->>Service: Saved order
+  Service-->>Controller: Order with assigned number
+  Controller-->>Dialog: 201 Created
+  Dialog-->>List: Save cancels an older list read
+  List->>Controller: GET /production-orders with a fresh request
+  Controller-->>List: List includes the saved order
+  Dialog-->>List: Close after save
+  Operator->>List: Open the saved order
+  List->>Detail: Navigate with the numeric order number
+  Detail->>Controller: GET /production-orders/{number}
+  Controller-->>Detail: Saved order
+  Operator->>Detail: Select Edit Production Order
+  Detail->>Dialog: Open with saved fields
+  Operator->>Dialog: Submit corrections
+  Dialog->>Controller: PUT /production-orders/{number}
+  Controller->>Service: Pass validated fields and order number
+  Service->>DB: Update name and Store Reference
+  DB-->>Service: Updated order
+  Service-->>Controller: Order with the same number
+  Controller-->>Dialog: 200 OK
+  Dialog-->>Detail: Cancel an older detail read and show saved values
 ```
 
 ## Focused Coverage
 
-- The list endpoint matches accented names and partial IDs, combines color and use, and treats `%` as literal text. It excludes a match based only on a Vendor name or on words that are not contiguous. The existing list suite also checks access and soft-deleted Materials. [API tests](apps/api/tests/functional/materials/list_materials.spec.ts)
-- The route sends search, color, and use to the API. It retains a space when the user pauses between words, restores the applied state on Back and Forward, and keeps filters when the detail opens and closes. The tests also check `Clear all` and a direct link with an unquoted numeric Material ID fragment. [Web tests](apps/web/src/routes/-materials.test.tsx)
+- The API tests cover registration without a BOM or catalog association, persistence, concurrent numbering, required name, text Store Reference, editing, authentication, and numeric lookups outside the stored range. [API tests](apps/api/tests/functional/production_orders/registration.spec.ts)
+- The Web test registers, opens, and edits an order. It checks leading zeroes in both views, a six-digit number in the list, the numeric link, and stale list and detail reads during a save. [Web test](apps/web/src/routes/-production-orders.test.tsx)
 
 ## Focused Verification
 
-- `node ace test functional --files=list_materials --reporter=dot` in `apps/api` passed 13 tests.
-- `vitest run src/routes/-materials.test.tsx src/features/materials/api/queries.test.tsx` in `apps/web` passed 20 tests.
-- The complete API and web suites passed 213 tests each. API and web type checks and lint for the changed files passed.
-- The local browser found `Ivory Silk Crepe` for `sïlk crepe`. Both filter chips remained visible after opening and closing the Material detail.
+- The focused API registration suite passed 6 tests. The migration applied in an isolated PostgreSQL 14 database. The local development database also reported the migration complete.
+- `node_modules/.bin/vitest run src/routes/-production-orders.test.tsx` passed after the number format change. Web type checking and lint for the changed presentation files passed.
+- `pnpm test` passed 219 API tests and 217 Web tests. The API tests used isolated PostgreSQL 14.
+- In the local browser, a demonstration order kept its number after an edit, showed `00001` in the list and detail, and opened through the numeric link. The list margin matched Materials. On a narrow screen, overflow stayed inside the table.
 
 ## Scope Boundaries
 
-- Material Unit stays fixed to Meter. The catalog supports the two Material criteria above. The separate BOM Material picker keeps its existing search and ranking.
-- TanStack Router can change unquoted numeric notation in a hand-written URL before validation. For example, `?search=1e3` can become `1000`. Links generated by the toolbar preserve the entered text.
+This issue covers registration and order metadata. BOM Implementation ownership, archival, and cancellation are separate issues. [Production Orders specification](.scratch/production-orders/PRD.md)

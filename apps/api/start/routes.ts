@@ -11,6 +11,8 @@ const BillsOfMaterialsController = () =>
   import('#modules/bills_of_materials/controllers/bills_of_materials_controller')
 const ProductVariantsController = () =>
   import('#modules/products/controllers/product_variants_controller')
+const ProductionOrdersController = () =>
+  import('#modules/production_orders/controllers/production_orders_controller')
 const SourcesController = () => import('#modules/sources/controllers/sources_controller')
 const CurrencyConversionRatesController = () =>
   import('#modules/sources/controllers/currency_conversion_rates_controller')
@@ -65,6 +67,14 @@ router
     router.put('/pattern-sets/:patternSetId', [PatternSetsController, 'update'])
     router.delete('/pattern-sets/:patternSetId', [PatternSetsController, 'destroy'])
     router.post('/pattern-sets/:patternSetId/restore', [PatternSetsController, 'restore'])
+    router.get('/production-orders', [ProductionOrdersController, 'index'])
+    router.post('/production-orders', [ProductionOrdersController, 'store'])
+    router
+      .get('/production-orders/:orderNumber', [ProductionOrdersController, 'show'])
+      .where('orderNumber', router.matchers.number())
+    router
+      .put('/production-orders/:orderNumber', [ProductionOrdersController, 'update'])
+      .where('orderNumber', router.matchers.number())
     router.get('/bills-of-materials', [BillsOfMaterialsController, 'index'])
     router.get('/bills-of-materials/product-variant-candidates', [
       BillsOfMaterialsController,

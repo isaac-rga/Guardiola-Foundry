@@ -1,0 +1,81 @@
+import type { SaveProductionOrderRequest } from '@guardiola-foundry/shared-types'
+import {
+  listProductionOrdersResponseSchema,
+  productionOrderSchema,
+} from '@guardiola-foundry/shared-validation'
+
+import {
+  ApiRequestError,
+  getResponseErrorMessage,
+  resolveApiUrl,
+} from '@/lib/api/transport'
+
+const productionOrdersPath = '/production-orders'
+
+export async function listProductionOrders(token: string, signal: AbortSignal) {
+  const body = await requestProductionOrders(token, productionOrdersPath, {
+    signal,
+  })
+  return listProductionOrdersResponseSchema.parse(body)
+}
+
+export async function getProductionOrder(
+  token: string,
+  number: string,
+  signal: AbortSignal,
+) {
+  const path = `${productionOrdersPath}/${encodeURIComponent(number)}`
+  const body = await requestProductionOrders(token, path, { signal })
+  return productionOrderSchema.parse(body)
+}
+
+export async function saveProductionOrder(
+  token: string,
+  payload: SaveProductionOrderRequest,
+  number?: number,
+) {
+  const path =
+    number === undefined
+      ? productionOrdersPath
+      : `${productionOrdersPath}/${number}`
+  const body = await requestProductionOrders(token, path, {
+    method: number === undefined ? 'POST' : 'PUT',
+    payload,
+  })
+  return productionOrderSchema.parse(body)
+}
+
+async function requestProductionOrders(
+  token: string,
+  path: string,
+  {
+    method = 'GET',
+    payload,
+    signal,
+  }: {
+    method?: 'GET' | 'POST' | 'PUT'
+    payload?: SaveProductionOrderRequest
+    signal?: AbortSignal
+  },
+) {
+  const response = await fetch(resolveApiUrl(path), {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(payload && { 'Content-Type': 'application/json' }),
+    },
+    body: payload && JSON.stringify(payload),
+    signal,
+  })
+  const body: unknown = await response.json()
+  if (!response.ok) {
+    throw new ApiRequestError(
+      getResponseErrorMessage(
+        body,
+        'Unable to complete the Production Order request.',
+      ),
+      response.status,
+    )
+  }
+  return body
+}

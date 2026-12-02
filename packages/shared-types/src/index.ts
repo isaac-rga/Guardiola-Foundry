@@ -119,6 +119,7 @@ export interface InactivateProductRequest {
 export * from './materials.js'
 export * from './bills-of-materials.js'
 export * from './pattern-sets.js'
+export * from './production-orders.js'
 export * from './product-variants.js'
 export * from './sources.js'
 export * from './products.js'
