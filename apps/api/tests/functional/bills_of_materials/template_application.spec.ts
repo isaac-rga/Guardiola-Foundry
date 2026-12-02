@@ -9,9 +9,7 @@ import { importMaterialsFromRows } from '#modules/materials/materials_importer'
 import {
   authenticateAs,
   createProduct,
-  createTemplate,
-  createProductVariant,
-  createImplementation,
+  createProductionOrder,
   createPatternSet,
 } from '#tests/functional/bills_of_materials/support/bom_test_support'
 import testUtils from '@adonisjs/core/services/test_utils'
@@ -28,7 +26,7 @@ test.group('Bills of Materials', (group) => {
     await importMaterialsFromRows(MATERIAL_SOURCE_IMPORT_FIXTURE, MATERIAL_IMPORT_FIXTURE)
     const session = await authenticateAs(client, 'admin')
     const productId = await createProduct(client, session.token, 'Jackie')
-    const variantId = await createProductVariant(client, session.token, productId, 'Showroom')
+    const orderNumber = await createProductionOrder(client, session.token, 'Showroom Jackie')
     const patternSet = await createPatternSet(client, session.token, 'Jackie patterns')
     const source = await client
       .post('/bills-of-materials')
@@ -72,7 +70,7 @@ test.group('Bills of Materials', (group) => {
     const applied = await client
       .post(`/bills-of-materials/${source.body().id}/implementations`)
       .header('Authorization', `Bearer ${session.token}`)
-      .json({ name: 'Jackie - Blush', productVariantId: variantId })
+      .json({ name: 'Jackie - Blush', productionOrderNumber: orderNumber })
     const unchangedSource = await client
       .get(`/bills-of-materials/${source.body().id}`)
       .header('Authorization', `Bearer ${session.token}`)
@@ -92,8 +90,8 @@ test.group('Bills of Materials', (group) => {
       kind: 'implementation',
       name: 'Jackie - Blush',
       description: 'Current reusable construction',
-      product: { id: productId },
-      productVariant: { id: variantId },
+      product: null,
+      productionOrder: { number: orderNumber },
       origin: { id: source.body().id, name: 'Jackie base construction' },
     })
     assert.deepEqual(
@@ -142,7 +140,7 @@ test.group('Bills of Materials', (group) => {
   }) => {
     const session = await authenticateAs(client, 'operator')
     const productId = await createProduct(client, session.token, 'Jackie')
-    const variantId = await createProductVariant(client, session.token, productId, 'Showroom')
+    const orderNumber = await createProductionOrder(client, session.token, 'Showroom Jackie')
     const source = await client
       .post('/bills-of-materials')
       .header('Authorization', `Bearer ${session.token}`)
@@ -166,7 +164,7 @@ test.group('Bills of Materials', (group) => {
     const applied = await client
       .post(`/bills-of-materials/${source.body().id}/implementations`)
       .header('Authorization', `Bearer ${session.token}`)
-      .json({ name: 'Jackie - Blush', productVariantId: variantId })
+      .json({ name: 'Jackie - Blush', productionOrderNumber: orderNumber })
     applied.assertStatus(201)
 
     const changedSource = await client
@@ -235,7 +233,7 @@ test.group('Bills of Materials', (group) => {
   }) => {
     const session = await authenticateAs(client, 'operator')
     const productId = await createProduct(client, session.token, 'Jackie')
-    const variantId = await createProductVariant(client, session.token, productId, 'Showroom')
+    const orderNumber = await createProductionOrder(client, session.token, 'Showroom Jackie')
     const source = await client
       .post('/bills-of-materials')
       .header('Authorization', `Bearer ${session.token}`)
@@ -282,7 +280,7 @@ test.group('Bills of Materials', (group) => {
       const response = await client
         .post(`/bills-of-materials/${source.body().id}/implementations`)
         .header('Authorization', `Bearer ${session.token}`)
-        .json({ name: 'Must roll back', productVariantId: variantId })
+        .json({ name: 'Must roll back', productionOrderNumber: orderNumber })
       response.assertStatus(500)
     } finally {
       await db.rawQuery('DROP TRIGGER issue_12_reject_copy ON bill_of_materials_lines')
@@ -296,152 +294,13 @@ test.group('Bills of Materials', (group) => {
     assert.lengthOf(sourceLines, 2)
   })
 
-  test('reports an existing Product typification without creating a destination', async ({
-    assert,
-    client,
-  }) => {
-    const session = await authenticateAs(client, 'operator')
-    const productId = await createProduct(client, session.token, 'Jackie')
-    const occupiedVariantId = await createProductVariant(
-      client,
-      session.token,
-      productId,
-      'Editorial'
-    )
-    const destinationVariantId = await createProductVariant(
-      client,
-      session.token,
-      productId,
-      'Showroom'
-    )
-    const source = await createTemplate(client, session.token, 'Jackie base', { productId })
-    const occupying = await createImplementation(
-      client,
-      session.token,
-      occupiedVariantId,
-      'Jackie - Blush'
-    )
-
-    const response = await client
-      .post(`/bills-of-materials/${source.id}/implementations`)
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({ name: 'jackie - blush', productVariantId: destinationVariantId })
-
-    response.assertStatus(409)
-    response.assertBodyContains({
-      errors: {
-        name: ['Another BOM Implementation in this Product already uses this typification.'],
-      },
-      conflictingImplementation: { id: occupying.id, name: 'Jackie - Blush' },
-    })
-    const destination = await BillOfMaterial.query()
-      .whereHas('productVariant', (query) => query.where('publicId', destinationVariantId))
-      .first()
-    assert.isNull(destination)
-  })
-
-  test('rejects direct Template application to a Variant belonging to another Product', async ({
-    assert,
-    client,
-  }) => {
-    const session = await authenticateAs(client, 'operator')
-    const jackieId = await createProduct(client, session.token, 'Jackie')
-    const palomaId = await createProduct(client, session.token, 'Paloma')
-    const palomaVariantId = await createProductVariant(client, session.token, palomaId, 'Showroom')
-    const source = await createTemplate(client, session.token, 'Jackie base', {
-      productId: jackieId,
-    })
-
-    const response = await client
-      .post(`/bills-of-materials/${source.id}/implementations`)
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({ name: 'Must remain unsaved', productVariantId: palomaVariantId })
-
-    response.assertStatus(422)
-    response.assertBodyContains({
-      errors: {
-        productVariantId: ['Select a Product Variant belonging to the Template Product.'],
-      },
-    })
-    const count = await BillOfMaterial.query().where('kind', 'implementation').count('* as total')
-    assert.equal(Number(count[0].$extras.total), 0)
-  })
-
-  test('restricts Template candidates to its Product and blocks applying an unassociated Template', async ({
-    assert,
-    client,
-  }) => {
-    const session = await authenticateAs(client, 'operator')
-    const productId = await createProduct(client, session.token, 'Jackie')
-    const matchingVariantId = await createProductVariant(
-      client,
-      session.token,
-      productId,
-      'Showroom'
-    )
-    const otherProductId = await createProduct(client, session.token, 'Paloma')
-    await createProductVariant(client, session.token, otherProductId, 'Showroom')
-    const associated = await createTemplate(client, session.token, 'Jackie base', { productId })
-    const unassociated = await createTemplate(client, session.token, 'Loose base')
-
-    const candidates = await client
-      .get(
-        `/bills-of-materials/product-variant-candidates?search=showroom&templateId=${associated.id}`
-      )
-      .header('Authorization', `Bearer ${session.token}`)
-    candidates.assertStatus(200)
-    assert.deepEqual(
-      candidates.body().items.map((candidate: any) => candidate.id),
-      [matchingVariantId]
-    )
-
-    const unavailableCandidates = await client
-      .get(
-        `/bills-of-materials/product-variant-candidates?search=showroom&templateId=${unassociated.id}`
-      )
-      .header('Authorization', `Bearer ${session.token}`)
-    unavailableCandidates.assertStatus(422)
-
-    const apply = await client
-      .post(`/bills-of-materials/${unassociated.id}/implementations`)
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({ name: 'Must stay unsaved', productVariantId: matchingVariantId })
-    apply.assertStatus(422)
-    apply.assertBodyContains({
-      errors: {
-        templateId: [
-          'Associate this BOM Template with a Product before creating an Implementation.',
-        ],
-      },
-    })
-    const occupying = await createImplementation(
-      client,
-      session.token,
-      matchingVariantId,
-      'Existing construction'
-    )
-    const occupiedApply = await client
-      .post(`/bills-of-materials/${associated.id}/implementations`)
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({ name: 'Must not overwrite', productVariantId: matchingVariantId })
-    occupiedApply.assertStatus(409)
-    occupiedApply.assertBodyContains({
-      conflictingImplementation: { id: occupying.id, name: 'Existing construction' },
-    })
-    const implementations = await BillOfMaterial.query()
-      .where('kind', 'implementation')
-      .count('* as total')
-      .firstOrFail()
-    assert.equal(Number(implementations.$extras.total), 1)
-  })
-
-  test('atomically allows only one concurrent application to a Product Variant', async ({
+  test('atomically allows only one concurrent application to a Production Order', async ({
     assert,
     client,
   }) => {
     const session = await authenticateAs(client, 'operator')
     const productId = await createProduct(client, session.token, 'Contended Jackie')
-    const variantId = await createProductVariant(client, session.token, productId, 'Showroom')
+    const orderNumber = await createProductionOrder(client, session.token, 'Showroom Jackie')
     const source = await client
       .post('/bills-of-materials')
       .header('Authorization', `Bearer ${session.token}`)
@@ -476,7 +335,7 @@ test.group('Bills of Materials', (group) => {
         client
           .post(`/bills-of-materials/${source.body().id}/implementations`)
           .header('Authorization', `Bearer ${session.token}`)
-          .json({ name, productVariantId: variantId })
+          .json({ name, productionOrderNumber: orderNumber })
       )
     )
 

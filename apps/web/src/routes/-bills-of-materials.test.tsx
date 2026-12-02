@@ -38,7 +38,7 @@ describe('Bills of Materials route', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('returns an Implementation route without selected candidate state to the catalog', async () => {
+  it('returns a retired Variant Implementation route to the catalog', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = new URL(String(input))
       if (url.pathname === '/auth/me') return jsonResponse(sessionFixture())
@@ -63,92 +63,8 @@ describe('Bills of Materials route', () => {
       screen.getByRole('button', { name: 'Create Template' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Create Implementation' }),
-    ).toBeInTheDocument()
-    expect(
       screen.queryByRole('textbox', { name: 'BOM Name' }),
     ).not.toBeInTheDocument()
-  })
-
-  it('expires the current session without retrying a candidate search 401', async () => {
-    const user = userEvent.setup()
-    let candidateRequests = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = new URL(String(input))
-      if (url.pathname === '/auth/me') return jsonResponse(sessionFixture())
-      if (url.pathname === '/bills-of-materials' && init?.method === 'GET') {
-        return jsonResponse(catalogResponse([]))
-      }
-      if (url.pathname === '/bills-of-materials/product-variant-candidates') {
-        candidateRequests += 1
-        return jsonResponse(
-          { message: 'Your session has expired.' },
-          { status: 401 },
-        )
-      }
-      throw new Error(`Unexpected request: ${url.pathname}`)
-    })
-
-    seedStoredSession()
-    renderBillsOfMaterialsRoute('/app/bills-of-materials', 2)
-    await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(
-      screen.getByRole('menuitem', { name: /BOM Implementation/ }),
-    )
-    await user.type(
-      screen.getByRole('textbox', { name: 'Search Product Variants' }),
-      'jackie',
-    )
-
-    expect(
-      await screen.findByRole('heading', {
-        name: /sign in to guardiola foundry/i,
-      }),
-    ).toBeInTheDocument()
-    expect(candidateRequests).toBe(1)
-    expect(localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toBeNull()
-  })
-
-  it('keeps candidate authorization failures in context without retrying', async () => {
-    const user = userEvent.setup()
-    let candidateRequests = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = new URL(String(input))
-      if (url.pathname === '/auth/me') return jsonResponse(sessionFixture())
-      if (url.pathname === '/bills-of-materials' && init?.method === 'GET') {
-        return jsonResponse(catalogResponse([]))
-      }
-      if (url.pathname === '/bills-of-materials/product-variant-candidates') {
-        candidateRequests += 1
-        return jsonResponse(
-          { message: 'Candidate search is not allowed.' },
-          { status: 403 },
-        )
-      }
-      throw new Error(`Unexpected request: ${url.pathname}`)
-    })
-
-    seedStoredSession()
-    renderBillsOfMaterialsRoute('/app/bills-of-materials', 2)
-    await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(
-      screen.getByRole('menuitem', { name: /BOM Implementation/ }),
-    )
-    await user.type(
-      screen.getByRole('textbox', { name: 'Search Product Variants' }),
-      'jackie',
-    )
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Candidate search is not allowed.',
-    )
-    expect(candidateRequests).toBe(1)
-    expect(localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).not.toBeNull()
-    expect(
-      screen.getByRole('heading', { name: 'Select a Product Variant' }),
-    ).toBeInTheDocument()
   })
 
   it('abandons without creating, then validates, saves, and reloads a Template', async () => {
@@ -180,8 +96,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     const view = renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.type(
       screen.getByRole('textbox', { name: 'BOM Name' }),
       'Unsaved draft',
@@ -195,8 +110,7 @@ describe('Bills of Materials route', () => {
       fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST'),
     ).toHaveLength(0)
 
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.click(screen.getByRole('button', { name: 'Save BOM' }))
 
     expect(await screen.findByText('BOM name is required.')).toBeInTheDocument()
@@ -245,7 +159,7 @@ describe('Bills of Materials route', () => {
       screen.getByRole('columnheader', { name: 'Kind' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('columnheader', { name: 'Product context' }),
+      screen.getByRole('columnheader', { name: 'Association' }),
     ).toBeInTheDocument()
 
     view.unmount()
@@ -253,318 +167,6 @@ describe('Bills of Materials route', () => {
     expect(
       await screen.findByText('Jackie base construction'),
     ).toBeInTheDocument()
-  })
-
-  it('selects an eligible Product Variant before preserving and saving a manual Implementation draft', async () => {
-    const user = userEvent.setup()
-    let saveAttempts = 0
-    let candidateRequests = 0
-    let billsOfMaterials: unknown[] = []
-    const postedBodies: unknown[] = []
-    const eligibleCandidate = {
-      id: 'PV-JACKIE',
-      name: 'Jackie Showroom',
-      status: 'active' as const,
-      product: {
-        id: 'P-JACKIE',
-        name: 'Jackie',
-        availability: 'available' as const,
-      },
-      selectable: true,
-      outcome: 'eligible' as const,
-      existingImplementation: null,
-    }
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = new URL(String(input))
-      if (url.pathname === '/auth/me') return jsonResponse(sessionFixture())
-      if (url.pathname === '/bills-of-materials' && init?.method === 'GET') {
-        return jsonResponse(catalogResponse(billsOfMaterials))
-      }
-      if (url.pathname === '/bills-of-materials/product-variant-candidates') {
-        candidateRequests += 1
-        return jsonResponse({
-          items: [
-            eligibleCandidate,
-            {
-              ...eligibleCandidate,
-              id: 'PV-OCCUP2',
-              name: 'Jackie Editorial',
-              selectable: false,
-              outcome: 'implementation-exists',
-              existingImplementation: {
-                id: 'BOM-USED24',
-                name: 'Existing construction',
-              },
-            },
-          ],
-          hasMore: false,
-        })
-      }
-      if (url.pathname === '/bills-of-materials' && init?.method === 'POST') {
-        postedBodies.push(JSON.parse(String(init.body)))
-        saveAttempts += 1
-        if (saveAttempts === 1) {
-          return jsonResponse(
-            {
-              message: 'Product Variant already has Existing construction.',
-              conflictingImplementation: {
-                id: 'BOM-USED24',
-                name: 'Existing construction',
-              },
-            },
-            { status: 409 },
-          )
-        }
-        const created = {
-          ...billOfMaterialsFixture(),
-          kind: 'implementation' as const,
-          name: 'Jackie - Blush',
-          product: eligibleCandidate.product,
-          productVariant: {
-            id: eligibleCandidate.id,
-            name: eligibleCandidate.name,
-            availability: 'available' as const,
-          },
-        }
-        billsOfMaterials = [created]
-        return jsonResponse(
-          { ...created, lines: [], costProjection: unavailableProjection() },
-          { status: 201 },
-        )
-      }
-      throw new Error(`Unexpected request: ${url.pathname}`)
-    })
-
-    seedStoredSession()
-    const { router } = renderBillsOfMaterialsRoute()
-    await screen.findByText('No Bills of Materials registered yet.')
-    const createBomTrigger = screen.getByRole('button', { name: 'Create BOM' })
-    const focusSpy = vi.spyOn(createBomTrigger, 'focus')
-    await user.click(createBomTrigger)
-    await user.click(
-      screen.getByRole('menuitem', { name: /BOM Implementation/ }),
-    )
-    expect(
-      await screen.findByRole('heading', { name: 'Select a Product Variant' }),
-    ).toBeInTheDocument()
-    await user.type(
-      screen.getByRole('textbox', { name: 'Search Product Variants' }),
-      'jackie',
-    )
-
-    const occupied = await screen.findByRole('button', {
-      name: /Jackie Editorial.*Existing construction.*BOM-USED24/i,
-    })
-    expect(occupied).toHaveAttribute('aria-disabled', 'true')
-    expect(occupied).not.toBeDisabled()
-    const focusCallCountBeforeSelection = focusSpy.mock.calls.length
-    const candidateRequestsBeforeSelection = candidateRequests
-    await user.click(
-      screen.getByRole('button', { name: /Jackie Showroom.*PV-JACKIE/i }),
-    )
-
-    await waitFor(() =>
-      expect(focusSpy.mock.calls.length).toBeGreaterThan(
-        focusCallCountBeforeSelection,
-      ),
-    )
-    expect(
-      await screen.findByRole('textbox', { name: 'BOM Typification' }),
-    ).toBeInTheDocument()
-    expect(router.state.location.search).toMatchObject({
-      screen: 'builder',
-      kind: 'implementation',
-      productVariantId: eligibleCandidate.id,
-    })
-    expect(candidateRequests).toBe(candidateRequestsBeforeSelection)
-    expect(screen.getByText('Jackie Showroom')).toBeInTheDocument()
-    expect(screen.getByText('PV-JACKIE')).toBeInTheDocument()
-    expect(
-      screen.getByText(/Fixed for this Implementation/),
-    ).toBeInTheDocument()
-    await user.type(
-      screen.getByRole('textbox', { name: 'BOM Typification' }),
-      'Jackie - Blush',
-    )
-    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
-
-    await waitFor(() => {
-      expect(postedBodies[0]).toEqual({
-        kind: 'implementation',
-        name: 'Jackie - Blush',
-        description: null,
-        productVariantId: 'PV-JACKIE',
-        lines: [],
-      })
-    })
-    expect(
-      await screen.findByText(
-        'Product Variant already has Existing construction.',
-      ),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole('textbox', { name: 'BOM Typification' }),
-    ).toHaveValue('Jackie - Blush')
-    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
-
-    const row = (await screen.findByText('Jackie - Blush')).closest(
-      'tr',
-    ) as HTMLTableRowElement
-    expect(within(row).getByText('Implementation')).toBeInTheDocument()
-    expect(
-      within(row).getByText(/Jackie Showroom.*PV-JACKIE/),
-    ).toBeInTheDocument()
-  })
-
-  it('creates an Implementation from an associated Template catalog action', async () => {
-    const user = userEvent.setup()
-    const template = {
-      ...billOfMaterialsFixture(),
-      product: {
-        id: 'P-JACKIE',
-        name: 'Jackie',
-        availability: 'available' as const,
-      },
-    }
-    const candidate = {
-      id: 'PV-JACKIE',
-      name: 'Jackie Showroom',
-      status: 'active' as const,
-      product: template.product,
-      selectable: true,
-      outcome: 'eligible' as const,
-      existingImplementation: null,
-    }
-    const postedBodies: unknown[] = []
-    const candidateRequests: string[] = []
-    let saveAttempts = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = new URL(String(input))
-      if (url.pathname === '/auth/me') return jsonResponse(sessionFixture())
-      if (url.pathname === '/bills-of-materials' && init?.method === 'GET') {
-        return jsonResponse(catalogResponse([template]))
-      }
-      if (url.pathname === '/bills-of-materials/product-variant-candidates') {
-        candidateRequests.push(url.toString())
-        expect(url.searchParams.get('templateId')).toBe(template.id)
-        return jsonResponse({ items: [candidate], hasMore: false })
-      }
-      if (
-        url.pathname === `/bills-of-materials/${template.id}` &&
-        init?.method === 'GET'
-      ) {
-        return jsonResponse({
-          ...billOfMaterialsDetailFixture(),
-          ...template,
-        })
-      }
-      if (
-        url.pathname === `/bills-of-materials/${template.id}/implementations` &&
-        init?.method === 'POST'
-      ) {
-        postedBodies.push(JSON.parse(String(init.body)))
-        saveAttempts += 1
-        if (saveAttempts === 1) {
-          return jsonResponse(
-            {
-              message:
-                'BOM typification already exists for this Product Variant.',
-              errors: {
-                name: [
-                  'BOM typification already exists for this Product Variant.',
-                ],
-              },
-            },
-            { status: 409 },
-          )
-        }
-        return jsonResponse(
-          {
-            ...billOfMaterialsDetailFixture(),
-            id: 'BOM-DER234',
-            kind: 'implementation',
-            name: 'Jackie - Blush',
-            product: template.product,
-            productVariant: {
-              id: candidate.id,
-              name: candidate.name,
-              availability: 'available',
-            },
-            origin: {
-              id: template.id,
-              name: template.name,
-              kind: 'template',
-              availability: 'available',
-            },
-            lines: [],
-            costProjection: unavailableProjection(),
-          },
-          { status: 201 },
-        )
-      }
-      throw new Error(`Unexpected request: ${url.pathname}`)
-    })
-
-    seedStoredSession()
-    const { router } = renderBillsOfMaterialsRoute()
-    await screen.findByText(template.name)
-    const actionTrigger = screen.getByRole('button', {
-      name: `Actions for ${template.name}`,
-    })
-    const focusSpy = vi.spyOn(actionTrigger, 'focus')
-    await user.click(actionTrigger)
-    await user.click(
-      screen.getByRole('menuitem', { name: 'Create Implementation' }),
-    )
-    await user.type(
-      screen.getByRole('textbox', { name: 'Search Product Variants' }),
-      'showroom',
-    )
-    const focusCallCountBeforeSelection = focusSpy.mock.calls.length
-    const eligibleCandidateButton = await screen.findByRole('button', {
-      name: /Jackie Showroom.*PV-JACKIE/i,
-    })
-    const candidateRequestsBeforeSelection = [...candidateRequests]
-    await user.click(eligibleCandidateButton)
-
-    await waitFor(() =>
-      expect(focusSpy.mock.calls.length).toBeGreaterThan(
-        focusCallCountBeforeSelection,
-      ),
-    )
-    const typification = await screen.findByRole('textbox', {
-      name: 'BOM Typification',
-    })
-    expect(router.state.location.search).toMatchObject({
-      screen: 'builder',
-      kind: 'implementation',
-      productVariantId: candidate.id,
-      templateId: template.id,
-    })
-    expect(candidateRequests).toEqual(candidateRequestsBeforeSelection)
-    await user.type(typification, 'Jackie - Blush')
-    expect(screen.getByText('Construction Board')).toBeInTheDocument()
-    expect(screen.getByText('Outer skirt')).toBeInTheDocument()
-    expect(
-      screen.getByText(`Copied from ${template.name} when you save`),
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
-
-    expect(
-      await screen.findByText(
-        'BOM typification already exists for this Product Variant.',
-      ),
-    ).toBeInTheDocument()
-    expect(typification).toHaveValue('Jackie - Blush')
-    expect(screen.getByText('Outer skirt')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
-
-    await waitFor(() =>
-      expect(postedBodies).toEqual([
-        { name: 'Jackie - Blush', productVariantId: candidate.id },
-        { name: 'Jackie - Blush', productVariantId: candidate.id },
-      ]),
-    )
   })
 
   it('opens a saved Template, protects its draft, and offers deliberate stale recovery', async () => {
@@ -789,23 +391,15 @@ describe('Bills of Materials route', () => {
     expect(patternSetTrigger).toHaveTextContent('Choose Pattern Set')
   })
 
-  it('derives a Template from either BOM kind while retaining the local draft on save failure', async () => {
+  it('derives a Template from an order-owned Implementation and retains the draft on save failure', async () => {
     const user = userEvent.setup()
     const origin = {
       ...billOfMaterialsDetailFixture(),
       id: 'BOM-ORIG24',
       kind: 'implementation' as const,
       name: 'Jackie atelier sample',
-      product: {
-        id: 'P-JACKIE',
-        name: 'Jackie',
-        availability: 'available' as const,
-      },
-      productVariant: {
-        id: 'PV-JACKIE',
-        name: 'Jackie Showroom',
-        availability: 'available' as const,
-      },
+      product: null,
+      productionOrder: { number: 1042, name: 'Jackie Showroom' },
     }
     let billsOfMaterials: unknown[] = [origin]
     const postedBodies: unknown[] = []
@@ -840,7 +434,7 @@ describe('Bills of Materials route', () => {
           kind: 'template' as const,
           name: 'Jackie working copy',
           product: null,
-          productVariant: null,
+          productionOrder: null,
           origin: {
             id: origin.id,
             name: origin.name,
@@ -871,9 +465,6 @@ describe('Bills of Materials route', () => {
         `Origin: Implementation · ${origin.name} · ${origin.id}`,
       ),
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole('button', { name: 'Continue without Product' }),
-    )
     await user.clear(name)
     await user.type(name, 'Jackie working copy')
     await user.click(screen.getByRole('button', { name: 'Save BOM' }))
@@ -967,16 +558,8 @@ describe('Bills of Materials route', () => {
       ...billOfMaterialsDetailFixture(),
       kind: 'implementation' as const,
       name: 'Jackie - Showroom',
-      product: {
-        id: 'P-JACKIE',
-        name: 'Jackie',
-        availability: 'available' as const,
-      },
-      productVariant: {
-        id: 'PV-JACKIE',
-        name: 'Jackie Showroom',
-        availability: 'available' as const,
-      },
+      product: null,
+      productionOrder: { number: 1042, name: 'Jackie Showroom' },
     }
     const canonical = {
       ...saved,
@@ -1031,9 +614,8 @@ describe('Bills of Materials route', () => {
     await user.click(
       screen.getByRole('menuitem', { name: 'Edit Bill of Materials' }),
     )
-    expect(await screen.findByText('Jackie Showroom')).toBeInTheDocument()
     expect(
-      screen.getByText(/Fixed for this Implementation/),
+      await screen.findByText('01042 · Jackie Showroom'),
     ).toBeInTheDocument()
     await user.clear(screen.getByLabelText('Description'))
     await user.type(
@@ -1044,7 +626,7 @@ describe('Bills of Materials route', () => {
 
     await waitFor(() => expect(putBodies).toHaveLength(1))
     expect(putBodies[0]).not.toHaveProperty('kind')
-    expect(putBodies[0]).not.toHaveProperty('productVariantId')
+    expect(putBodies[0]).not.toHaveProperty('productionOrderNumber')
     expect(await screen.findAllByText('$156.25')).toHaveLength(2)
     expect(screen.queryByText('$131.25')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Description')).toHaveValue(
@@ -1106,8 +688,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
 
     expect(
       screen.getByText('Product association recommended'),
@@ -1147,7 +728,6 @@ describe('Bills of Materials route', () => {
   })
 
   it('visibly distinguishes Templates from Implementations in the catalog', async () => {
-    const user = userEvent.setup()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(String(input))
       if (url.pathname === '/auth/me') return jsonResponse(sessionFixture())
@@ -1160,6 +740,7 @@ describe('Bills of Materials route', () => {
               id: 'BOM-DEF567',
               kind: 'implementation',
               name: 'Jackie sample implementation',
+              productionOrder: { number: 1042, name: 'Jackie Showroom' },
             },
           ]),
         )
@@ -1184,12 +765,13 @@ describe('Bills of Materials route', () => {
       within(implementationRow).getByText('Implementation'),
     ).toHaveAttribute('data-variant', 'outline')
 
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
     expect(
-      screen.getByRole('menuitem', { name: /BOM Template/ }),
-    ).toBeInTheDocument()
+      within(implementationRow).getByRole('link', {
+        name: '01042 · Jackie Showroom',
+      }),
+    ).toHaveAttribute('href', '/app/production-orders/1042')
     expect(
-      screen.getByRole('menuitem', { name: /BOM Implementation/ }),
+      screen.getByRole('button', { name: 'Create Template' }),
     ).toBeInTheDocument()
   })
 
@@ -1216,16 +798,8 @@ describe('Bills of Materials route', () => {
               id: 'BOM-DEF567',
               kind: 'implementation',
               name: 'Jackie sample implementation',
-              product: {
-                id: 'P-JACKIE',
-                name: 'Jackie',
-                availability: 'available',
-              },
-              productVariant: {
-                id: 'PV-SAMPLE',
-                name: 'Jackie Showroom',
-                availability: 'available',
-              },
+              product: null,
+              productionOrder: { number: 1042, name: 'Jackie Showroom' },
               origin: {
                 id: 'BOM-ORIGIN',
                 name: 'Archived base',
@@ -1245,7 +819,7 @@ describe('Bills of Materials route', () => {
             totalAvailable: 2,
             templateCount: 1,
             implementationCount: 1,
-            withoutProductVariantCount: 1,
+
             withUnverifiedLinesCount: 1,
           },
         })
@@ -1264,10 +838,7 @@ describe('Bills of Materials route', () => {
     expect(
       within(summary).getByText('1 Templates · 1 Implementations'),
     ).toBeInTheDocument()
-    expect(
-      within(summary).getByText('BOMs without an associated Product Variant'),
-    ).toBeInTheDocument()
-    expect(within(summary).getAllByText('1')).toHaveLength(2)
+    expect(within(summary).getByText('1')).toBeInTheDocument()
     expect(
       within(summary).getByText('BOMs pending line verification'),
     ).toBeInTheDocument()
@@ -1277,7 +848,7 @@ describe('Bills of Materials route', () => {
     for (const column of [
       'Bill of Materials',
       'Kind',
-      'Product context',
+      'Association',
       'Origin',
       'Cost projection',
       'Lines',
@@ -1338,7 +909,7 @@ describe('Bills of Materials route', () => {
               totalAvailable: 3,
               templateCount: 2,
               implementationCount: 1,
-              withoutProductVariantCount: 2,
+
               withUnverifiedLinesCount: 1,
             },
           })
@@ -1391,9 +962,6 @@ describe('Bills of Materials route', () => {
     })
     expect(summary).toHaveTextContent('3')
     expect(summary).toHaveTextContent('2 Templates · 1 Implementations')
-    expect(summary).toHaveTextContent(
-      'BOMs without an associated Product Variant2',
-    )
     expect(summary).toHaveTextContent('BOMs pending line verification1')
     await act(async () => router.history.back())
     expect(
@@ -1575,31 +1143,34 @@ describe('Bills of Materials route', () => {
     const oldCatalog = new Promise<Response>((resolve) => {
       finishOldCatalog = resolve
     })
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const { pathname } = new URL(String(input))
-      if (pathname === '/auth/me') return jsonResponse(sessionFixture())
-      if (pathname === '/auth/login') return jsonResponse(renewedSession)
-      if (pathname === '/products') {
-        return jsonResponse({ message: 'Session expired.' }, { status: 401 })
-      }
-      if (pathname === '/bills-of-materials') {
-        if (
-          new Headers(init?.headers).get('Authorization') ===
-          'Bearer renewed-session'
-        ) {
-          return jsonResponse(catalogResponse([]))
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input, init) => {
+        const { pathname } = new URL(String(input))
+        if (pathname === '/auth/me') return jsonResponse(sessionFixture())
+        if (pathname === '/auth/login') return jsonResponse(renewedSession)
+        if (pathname === '/products') {
+          return jsonResponse({ message: 'Session expired.' }, { status: 401 })
         }
-        return oldCatalog
-      }
-      throw new Error(`Unexpected request: ${pathname}`)
-    })
+        if (pathname === '/bills-of-materials') {
+          if (
+            new Headers(init?.headers).get('Authorization') ===
+            'Bearer renewed-session'
+          ) {
+            return jsonResponse(catalogResponse([]))
+          }
+          return oldCatalog
+        }
+        throw new Error(`Unexpected request: ${pathname}`)
+      })
 
     seedStoredSession()
     const { router } = renderBillsOfMaterialsRoute()
     await waitFor(() =>
       expect(
         fetchSpy.mock.calls.some(
-          ([input]) => new URL(String(input)).pathname === '/bills-of-materials',
+          ([input]) =>
+            new URL(String(input)).pathname === '/bills-of-materials',
         ),
       ).toBe(true),
     )
@@ -1863,8 +1434,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.type(
       screen.getByRole('textbox', { name: 'BOM Name' }),
       'Layered skirt',
@@ -1961,8 +1531,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.click(screen.getByRole('button', { name: 'Add BOM line' }))
     const trigger = screen.getByRole('combobox', { name: 'Choose Material' })
     await user.click(trigger)
@@ -2024,8 +1593,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.click(screen.getByRole('button', { name: 'Add BOM line' }))
     await user.click(screen.getByRole('combobox', { name: 'Choose Material' }))
     await user.type(screen.getByLabelText('Search Material'), 'silk')
@@ -2099,8 +1667,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.click(screen.getByRole('button', { name: 'Add BOM line' }))
     await user.click(screen.getByRole('combobox', { name: 'Choose Material' }))
     const input = screen.getByLabelText('Search Material')
@@ -2189,8 +1756,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.click(screen.getByRole('button', { name: 'Add BOM line' }))
     const trigger = screen.getByRole('combobox', {
       name: 'Choose Pattern Set',
@@ -2294,8 +1860,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.click(screen.getByRole('button', { name: 'Add BOM line' }))
 
     const verification = screen.getByRole('checkbox', {
@@ -2433,8 +1998,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.type(screen.getByLabelText('BOM Name'), 'Pattern-aware skirt')
     await user.click(screen.getByRole('button', { name: 'Add BOM line' }))
     await user.type(screen.getByLabelText('Construction Piece'), 'Outer skirt')
@@ -2549,8 +2113,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.type(screen.getByLabelText('BOM Name'), 'Preserved draft')
     await user.click(screen.getByRole('button', { name: 'Add BOM line' }))
     await user.type(screen.getByLabelText('Construction Piece'), 'Outer skirt')
@@ -2605,8 +2168,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.type(screen.getByLabelText('BOM Name'), 'Preserved draft')
     await user.click(screen.getByRole('button', { name: 'Add BOM line' }))
     await user.type(screen.getByLabelText('Construction Piece'), 'Outer skirt')
@@ -2643,8 +2205,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     const wholeBom = screen.getByText('Whole BOM').closest('[data-slot="card"]')
     expect(wholeBom).toHaveTextContent('Material projectionUnavailable')
 
@@ -2713,8 +2274,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.click(screen.getByRole('button', { name: 'Add BOM line' }))
     await user.click(screen.getByRole('combobox', { name: 'Choose Material' }))
     await user.type(screen.getByLabelText('Search Material'), 'silk')
@@ -2766,7 +2326,7 @@ describe('Bills of Materials route', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('confirms deletion with Product context and descendant lineage', async () => {
+  it('confirms deletion with Association and descendant lineage', async () => {
     const user = userEvent.setup()
     const template = {
       ...billOfMaterialsFixture(),
@@ -2873,39 +2433,16 @@ describe('Bills of Materials route', () => {
     expect(screen.getByRole('button', { name: 'Add BOM line' })).toBeDisabled()
   })
 
-  it.each([
-    {
-      reason: 'product-deleted' as const,
-      message:
-        'The assigned Product is deleted. Restore it before editing this Bill of Materials.',
-      kind: 'template' as const,
-      fieldName: 'BOM Name',
-      productVariant: null,
-    },
-    {
-      reason: 'product-variant-deleted' as const,
-      message:
-        'The assigned Product Variant is deleted. Restore it before editing this Bill of Materials.',
-      kind: 'implementation' as const,
-      fieldName: 'BOM Typification',
-      productVariant: {
-        id: 'PV-JACKIE',
-        name: 'Jackie Showroom',
-        availability: 'unavailable' as const,
-      },
-    },
-  ])('locks every Builder mutation for $reason', async (scenario) => {
+  it('locks every Builder mutation when its Product is deleted', async () => {
     const user = userEvent.setup()
     const readOnlyBillOfMaterials = {
       ...billOfMaterialsDetailFixture(),
-      kind: scenario.kind,
-      readOnlyReason: scenario.reason,
+      readOnlyReason: 'product-deleted' as const,
       product: {
         id: 'P-JACKIE',
         name: 'Jackie',
         availability: 'unavailable' as const,
       },
-      productVariant: scenario.productVariant,
       lines: billOfMaterialsDetailFixture().lines.map((line) => ({
         ...line,
         patternSet: {
@@ -2948,9 +2485,9 @@ describe('Bills of Materials route', () => {
     )
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-      scenario.message,
+      'The assigned Product is deleted. Restore it before editing this Bill of Materials.',
     )
-    const name = screen.getByRole('textbox', { name: scenario.fieldName })
+    const name = screen.getByRole('textbox', { name: 'BOM Name' })
     expect(name).toBeDisabled()
     expect(screen.getByLabelText('Description')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Add BOM line' })).toBeDisabled()
@@ -3109,8 +2646,7 @@ describe('Bills of Materials route', () => {
     seedStoredSession()
     renderBillsOfMaterialsRoute()
     await screen.findByText('No Bills of Materials registered yet.')
-    await user.click(screen.getByRole('button', { name: 'Create BOM' }))
-    await user.click(screen.getByRole('menuitem', { name: /BOM Template/ }))
+    await user.click(screen.getByRole('button', { name: 'Create Template' }))
     await user.type(
       screen.getByRole('textbox', { name: 'BOM Name' }),
       'Preserved draft',
@@ -3206,7 +2742,7 @@ function billOfMaterialsFixture() {
     name: 'Jackie base construction',
     description: 'Reusable starting point',
     product: null,
-    productVariant: null,
+    productionOrder: null,
     origin: null,
     deletedAt: null,
     descendantCount: 0,
@@ -3406,9 +2942,6 @@ function catalogResponse(billsOfMaterials: unknown[]) {
       ).length,
       implementationCount: available.filter(
         (item) => read(item, 'kind') === 'implementation',
-      ).length,
-      withoutProductVariantCount: available.filter(
-        (item) => read(item, 'productVariant') === null,
       ).length,
       withUnverifiedLinesCount: available.filter((item) => {
         const lineCount = read(item, 'lineCount')

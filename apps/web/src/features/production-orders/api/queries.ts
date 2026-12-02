@@ -1,5 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
 import type { SaveProductionOrderRequest } from '@guardiola-foundry/shared-types'
+
+import { billsOfMaterialsQueryKey } from '@/features/bills-of-materials/api/bills-of-materials-query-key'
 
 import {
   getProductionOrder,
@@ -8,9 +15,10 @@ import {
 } from './endpoints'
 
 const productionOrderListKey = ['production-orders', 'list'] as const
+const productionOrderDetailPrefix = ['production-orders', 'detail'] as const
 
 function productionOrderDetailKey(number: string) {
-  return ['production-orders', 'detail', number] as const
+  return [...productionOrderDetailPrefix, number] as const
 }
 
 export function useProductionOrderList(token: string) {
@@ -38,6 +46,10 @@ export function useSaveProductionOrder(token: string, number?: number) {
         // A detail refresh started before the edit can still return the previous values.
         await queryClient.cancelQueries({ queryKey, exact: true })
         queryClient.setQueryData(queryKey, order)
+        await queryClient.cancelQueries({ queryKey: billsOfMaterialsQueryKey })
+        await queryClient.invalidateQueries({
+          queryKey: billsOfMaterialsQueryKey,
+        })
       }
       const list = { queryKey: productionOrderListKey, exact: true }
       // Invalidation can reuse an initial list request that started before the save.
@@ -45,4 +57,14 @@ export function useSaveProductionOrder(token: string, number?: number) {
       await queryClient.invalidateQueries(list)
     },
   })
+}
+
+export async function invalidateProductionOrderDetail(
+  queryClient: QueryClient,
+  number?: number,
+) {
+  if (number === undefined) return
+  const queryKey = productionOrderDetailKey(String(number))
+  await queryClient.cancelQueries({ queryKey })
+  await queryClient.invalidateQueries({ queryKey })
 }

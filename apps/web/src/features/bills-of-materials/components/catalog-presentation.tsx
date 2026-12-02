@@ -5,7 +5,6 @@ import type {
   ListBillsOfMaterialsQuery,
 } from '@guardiola-foundry/shared-types'
 
-import { Button } from '@/components/ui/button'
 import {
   TableFilters,
   type TableFilterCriterion,
@@ -20,17 +19,12 @@ export function CatalogSummary({
   return (
     <section
       aria-label="Bills of Materials summary"
-      className="grid gap-3 md:grid-cols-3"
+      className="grid gap-3 md:grid-cols-2"
     >
       <SummaryMetric
         detail={`${summary.templateCount} Templates · ${summary.implementationCount} Implementations`}
         label="Available BOMs"
         value={summary.totalAvailable}
-      />
-      <SummaryMetric
-        label="BOMs without an associated Product Variant"
-        value={summary.withoutProductVariantCount}
-        warning={summary.withoutProductVariantCount > 0}
       />
       <SummaryMetric
         label="BOMs pending line verification"
@@ -116,7 +110,7 @@ export function CatalogFilters({
       onClearAll={onClearAll}
       search={{
         label: 'Search Bills of Materials',
-        placeholder: 'Search name, ID, Product, Variant, or origin',
+        placeholder: 'Search name, ID, Product, Production Order, or origin',
         value: filters.search ?? '',
         onChange: onSearchChange,
       }}
@@ -124,15 +118,7 @@ export function CatalogFilters({
   )
 }
 
-export function CatalogEmptyState({
-  filtered,
-  onCreateImplementation,
-  onCreateTemplate,
-}: {
-  filtered: boolean
-  onCreateImplementation: () => void
-  onCreateTemplate: () => void
-}) {
+export function CatalogEmptyState({ filtered }: { filtered: boolean }) {
   return (
     <div className="rounded-[1.5rem] border border-dashed border-border/80 bg-muted/18 px-6 py-10 text-center">
       <p className="text-sm font-medium text-foreground">
@@ -140,27 +126,11 @@ export function CatalogEmptyState({
           ? 'No Bills of Materials match this view.'
           : 'No Bills of Materials registered yet.'}
       </p>
-      <div className="mt-4 flex flex-wrap justify-center gap-2">
-        {filtered ? (
-          <p className="text-sm text-muted-foreground">
-            Clear search or filters to return to the operational catalog.
-          </p>
-        ) : (
-          <>
-            <Button onClick={onCreateTemplate} size="sm" type="button">
-              Create Template
-            </Button>
-            <Button
-              onClick={onCreateImplementation}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              Create Implementation
-            </Button>
-          </>
-        )}
-      </div>
+      {filtered ? (
+        <p className="mt-4 text-sm text-muted-foreground">
+          Clear search or filters to return to the operational catalog.
+        </p>
+      ) : null}
     </div>
   )
 }

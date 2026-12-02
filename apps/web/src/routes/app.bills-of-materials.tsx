@@ -15,9 +15,7 @@ const billsOfMaterialsSearchSchema = z.object({
     .catch(undefined)
     .transform((value) => (value === 'catalog' ? undefined : value)),
   kind: z.enum(['template', 'implementation']).optional().catch(undefined),
-  productVariantId: z.string().optional(),
   billOfMaterialsId: z.string().optional(),
-  templateId: z.string().optional(),
   derivationOriginId: z.string().optional(),
   search: z
     .string()
@@ -35,6 +33,14 @@ export const Route = createFileRoute('/app/bills-of-materials')({
   validateSearch: billsOfMaterialsSearchSchema,
   beforeLoad: ({ location, search }) => {
     const canonical = billsOfMaterialsSearchSchema.parse(search)
+    if (
+      canonical.screen === 'builder' &&
+      canonical.kind === 'implementation' &&
+      !canonical.billOfMaterialsId
+    ) {
+      canonical.screen = undefined
+      canonical.kind = undefined
+    }
     if (
       defaultStringifySearch(
         Object.fromEntries(Object.entries(canonical).sort()),
@@ -56,11 +62,8 @@ export const Route = createFileRoute('/app/bills-of-materials')({
 
 function BillsOfMaterialsRoute() {
   const {
-    kind = 'template',
-    productVariantId,
     screen = 'catalog',
     billOfMaterialsId,
-    templateId,
     derivationOriginId,
     search,
     catalogKind,
@@ -73,10 +76,7 @@ function BillsOfMaterialsRoute() {
       billOfMaterialsId={billOfMaterialsId}
       derivationOriginId={derivationOriginId}
       filters={{ search, kind: catalogKind, includeDeleted }}
-      kind={kind}
-      productVariantId={productVariantId}
       screen={screen}
-      templateId={templateId}
       onExitBuilder={() =>
         void navigate({
           search: { screen: 'catalog' },
@@ -107,27 +107,6 @@ function BillsOfMaterialsRoute() {
           resetScroll: true,
         })
       }
-      onMissingImplementationContext={() =>
-        void navigate({
-          search: { screen: 'catalog' },
-          replace: true,
-          resetScroll: false,
-        })
-      }
-      onOpenImplementationBuilder={(
-        selectedProductVariantId,
-        selectedTemplateId,
-      ) => {
-        void navigate({
-          search: {
-            screen: 'builder',
-            kind: 'implementation',
-            productVariantId: selectedProductVariantId,
-            templateId: selectedTemplateId,
-          },
-          resetScroll: true,
-        })
-      }}
       onOpenDerivationBuilder={(selectedDerivationOriginId) =>
         void navigate({
           search: {
@@ -144,7 +123,6 @@ function BillsOfMaterialsRoute() {
             ...previous,
             screen: 'builder',
             kind: 'template',
-            productVariantId: undefined,
           }),
           resetScroll: true,
         })

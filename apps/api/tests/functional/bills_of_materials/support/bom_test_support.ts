@@ -1,4 +1,5 @@
 import User from '#models/user'
+import type { ApiClient } from '@japa/api-client'
 
 export async function authenticateAs(client: any, role: 'admin' | 'operator') {
   const user = await User.updateOrCreate(
@@ -41,20 +42,6 @@ export async function createTemplate(
   return response.body() as { id: string }
 }
 
-export async function createProductVariant(
-  client: any,
-  token: string,
-  productId: string,
-  name: string
-) {
-  const response = await client
-    .post(`/products/${productId}/variants`)
-    .header('Authorization', `Bearer ${token}`)
-    .json({ name })
-  response.assertStatus(201)
-  return response.body().id as string
-}
-
 export async function inactivateProduct(client: any, token: string, productId: string) {
   const response = await client
     .post(`/products/${productId}/inactivate`)
@@ -85,33 +72,24 @@ export async function updateProduct(
   response.assertStatus(200)
 }
 
-export async function updateProductVariant(
-  client: any,
-  token: string,
-  productId: string,
-  variantId: string,
-  name: string,
-  status: 'active' | 'inactive'
-) {
-  const response = await client
-    .put(`/products/${productId}/variants/${variantId}`)
-    .header('Authorization', `Bearer ${token}`)
-    .json({ name, status })
-  response.assertStatus(200)
+export async function createProductionOrder(client: ApiClient, token: string, name: string) {
+  const response = await client.post('/production-orders').bearerToken(token).json({ name })
+  response.assertStatus(201)
+  return response.body().number as number
 }
 
 export async function createImplementation(
   client: any,
   token: string,
-  productVariantId: string,
+  productionOrderNumber: number,
   name: string
 ) {
   const response = await client
     .post('/bills-of-materials')
     .header('Authorization', `Bearer ${token}`)
-    .json({ kind: 'implementation', name, description: null, productVariantId, lines: [] })
+    .json({ kind: 'implementation', name, description: null, productionOrderNumber, lines: [] })
   response.assertStatus(201)
-  return response.body() as { id: string; product: { id: string } }
+  return response.body() as { id: string }
 }
 
 export async function createPatternSet(client: any, token: string, name: string) {

@@ -7,7 +7,7 @@ import { importMaterialsFromRows } from '#modules/materials/materials_importer'
 import {
   authenticateAs,
   createProduct,
-  createProductVariant,
+  createProductionOrder,
   createImplementation,
 } from '#tests/functional/bills_of_materials/support/bom_test_support'
 import testUtils from '@adonisjs/core/services/test_utils'
@@ -31,7 +31,6 @@ test.group('Bills of Materials', (group) => {
         totalAvailable: 0,
         templateCount: 0,
         implementationCount: 0,
-        withoutProductVariantCount: 0,
         withUnverifiedLinesCount: 0,
       },
     })
@@ -43,13 +42,7 @@ test.group('Bills of Materials', (group) => {
   }) => {
     await importMaterialsFromRows(MATERIAL_SOURCE_IMPORT_FIXTURE, MATERIAL_IMPORT_FIXTURE)
     const session = await authenticateAs(client, 'operator')
-    const productId = await createProduct(client, session.token, 'Jackie')
-    const variantId = await createProductVariant(
-      client,
-      session.token,
-      productId,
-      'Jackie Showroom'
-    )
+    const orderNumber = await createProductionOrder(client, session.token, 'Jackie Showroom')
     const template = await client
       .post('/bills-of-materials')
       .header('Authorization', `Bearer ${session.token}`)
@@ -81,7 +74,7 @@ test.group('Bills of Materials', (group) => {
         kind: 'implementation',
         name: 'Jackie - Blush - Chapel Train',
         description: null,
-        productVariantId: variantId,
+        productionOrderNumber: orderNumber,
         lines: [],
       })
 
@@ -100,7 +93,6 @@ test.group('Bills of Materials', (group) => {
       totalAvailable: 2,
       templateCount: 1,
       implementationCount: 1,
-      withoutProductVariantCount: 1,
       withUnverifiedLinesCount: 1,
     })
     const templateSummary = response
@@ -168,7 +160,6 @@ test.group('Bills of Materials', (group) => {
         totalAvailable: 2,
         templateCount: 1,
         implementationCount: 1,
-        withoutProductVariantCount: 1,
         withUnverifiedLinesCount: 1,
       })
       const rows = filtered.body().billsOfMaterials
@@ -195,12 +186,7 @@ test.group('Bills of Materials', (group) => {
     const adminSession = await authenticateAs(client, 'admin')
     const operatorSession = await authenticateAs(client, 'operator')
     const productId = await createProduct(client, adminSession.token, 'Auróra')
-    const variantId = await createProductVariant(
-      client,
-      adminSession.token,
-      productId,
-      'Auróra Atelier'
-    )
+    const orderNumber = await createProductionOrder(client, adminSession.token, 'Auróra Atelier')
     const template = await client
       .post('/bills-of-materials')
       .header('Authorization', `Bearer ${adminSession.token}`)
@@ -214,7 +200,7 @@ test.group('Bills of Materials', (group) => {
     const implementation = await client
       .post(`/bills-of-materials/${template.body().id}/implementations`)
       .header('Authorization', `Bearer ${adminSession.token}`)
-      .json({ name: 'Pearl chapel build', productVariantId: variantId })
+      .json({ name: 'Pearl chapel build', productionOrderNumber: orderNumber })
 
     template.assertStatus(201)
     implementation.assertStatus(201)
@@ -227,9 +213,8 @@ test.group('Bills of Materials', (group) => {
       'PEARL',
       implementation.body().id,
       ' aurora ',
-      productId,
       'atelier',
-      variantId,
+      String(orderNumber).padStart(5, '0'),
       'foundation',
       template.body().id,
     ]) {
@@ -253,7 +238,6 @@ test.group('Bills of Materials', (group) => {
       totalAvailable: 1,
       templateCount: 0,
       implementationCount: 1,
-      withoutProductVariantCount: 0,
       withUnverifiedLinesCount: 0,
     })
 
@@ -273,21 +257,15 @@ test.group('Bills of Materials', (group) => {
     assert.deepEqual(adminDeleted.body().summary, templates.body().summary)
   })
 
-  test('lists a saved manual Implementation with its Product Variant context', async ({
+  test('lists a saved manual Implementation with its Production Order context', async ({
     client,
   }) => {
     const session = await authenticateAs(client, 'operator')
-    const productId = await createProduct(client, session.token, 'Jackie')
-    const variantId = await createProductVariant(
-      client,
-      session.token,
-      productId,
-      'Jackie Showroom'
-    )
+    const orderNumber = await createProductionOrder(client, session.token, 'Jackie Showroom')
     const implementation = await createImplementation(
       client,
       session.token,
-      variantId,
+      orderNumber,
       'Jackie - Blush - Chapel Train'
     )
 
@@ -302,12 +280,8 @@ test.group('Bills of Materials', (group) => {
           id: implementation.id,
           kind: 'implementation',
           name: 'Jackie - Blush - Chapel Train',
-          product: { id: productId, name: 'Jackie', availability: 'available' },
-          productVariant: {
-            id: variantId,
-            name: 'Jackie Showroom',
-            availability: 'available',
-          },
+          product: null,
+          productionOrder: { number: orderNumber, name: 'Jackie Showroom' },
           origin: null,
         },
       ],
@@ -343,7 +317,6 @@ test.group('Bills of Materials', (group) => {
   test('requires bearer authentication for catalog and creation', async ({ client }) => {
     const responses = await Promise.all([
       client.get('/bills-of-materials'),
-      client.get('/bills-of-materials/product-variant-candidates?search=jackie'),
       client.get('/bills-of-materials/BOM-ABC234'),
       client
         .post('/bills-of-materials')

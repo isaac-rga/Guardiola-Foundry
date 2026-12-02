@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { BILL_OF_MATERIALS_NAME_MAX_LENGTH } from '@guardiola-foundry/shared-types'
+import { createBillOfMaterialsImplementationRequestSchema } from '@guardiola-foundry/shared-validation'
 import type {
   BillOfMaterialsDetail,
   BillOfMaterialsLine,
@@ -15,11 +17,7 @@ const product = {
   availability: 'available' as const,
 }
 
-const productVariant = {
-  id: 'PV-ABC234',
-  name: 'Celeste Gown · Sample',
-  availability: 'available' as const,
-}
+const productionOrder = { number: 1042, name: 'Celeste Gown · Sample' }
 
 const line: BillOfMaterialsLine = {
   id: 'BML-ABC234',
@@ -50,7 +48,7 @@ function billOfMaterials(
     name: 'Celeste Gown Template',
     description: 'Construction reference',
     product,
-    productVariant: null,
+    productionOrder: null,
     origin: null,
     deletedAt: null,
     descendantCount: 0,
@@ -98,27 +96,24 @@ describe('Bill of Materials Builder default values', () => {
     })
   })
 
-  it('uses the existing Product Variant for an Implementation', () => {
+  it('uses the existing Production Order for an Implementation', () => {
     const existing = billOfMaterials({
       kind: 'implementation',
-      productVariant,
+      product: null,
+      productionOrder,
     })
 
     expect(
       resolveBomBuilderDefaultValues({
         context: {
           kind: 'implementation',
-          productVariant: {
-            id: productVariant.id,
-            name: productVariant.name,
-            product,
-          },
+          productionOrder,
         },
         existing,
       }),
     ).toMatchObject({
       kind: 'implementation',
-      productVariantId: 'PV-ABC234',
+      productionOrderNumber: 1042,
       lines: [{ verified: true }],
     })
   })
@@ -145,32 +140,6 @@ describe('Bill of Materials Builder default values', () => {
     })
   })
 
-  it('creates an unverified Implementation from its source Template', () => {
-    const context: BomBuilderContext = {
-      kind: 'implementation',
-      productVariant: {
-        id: productVariant.id,
-        name: productVariant.name,
-        product,
-      },
-      sourceTemplate: billOfMaterials(),
-    }
-
-    expect(resolveBomBuilderDefaultValues({ context })).toMatchObject({
-      kind: 'implementation',
-      name: '',
-      description: 'Construction reference',
-      productVariantId: 'PV-ABC234',
-      lines: [
-        {
-          materialId: 'M-0001',
-          patternSetId: 'PS-ABC234',
-          verified: false,
-        },
-      ],
-    })
-  })
-
   it('creates empty Template values', () => {
     expect(
       resolveBomBuilderDefaultValues({ context: { kind: 'template' } }),
@@ -183,24 +152,38 @@ describe('Bill of Materials Builder default values', () => {
     })
   })
 
-  it('creates empty Implementation values for its Product Variant', () => {
+  it('creates empty Implementation values with a suggested name for its Production Order', () => {
     expect(
       resolveBomBuilderDefaultValues({
         context: {
           kind: 'implementation',
-          productVariant: {
-            id: productVariant.id,
-            name: productVariant.name,
-            product,
-          },
+          productionOrder,
         },
       }),
     ).toEqual({
       kind: 'implementation',
-      name: '',
+      name: '01042 / Celeste Gown · Sample',
       description: null,
-      productVariantId: 'PV-ABC234',
+      productionOrderNumber: 1042,
       lines: [],
     })
+  })
+
+  it('keeps the formatted order number and produces a valid name for a long order', () => {
+    const name =
+      'A'.repeat(BILL_OF_MATERIALS_NAME_MAX_LENGTH - 9) + '🌸 Chapel veil'
+    const draft = resolveBomBuilderDefaultValues({
+      context: {
+        kind: 'implementation',
+        productionOrder: { number: 1042, name },
+      },
+    })
+
+    expect(draft.name).toBe(
+      '01042 / ' + 'A'.repeat(BILL_OF_MATERIALS_NAME_MAX_LENGTH - 9),
+    )
+    expect(
+      createBillOfMaterialsImplementationRequestSchema.safeParse(draft).success,
+    ).toBe(true)
   })
 })

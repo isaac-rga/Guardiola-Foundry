@@ -1,14 +1,8 @@
 export {
   BillOfMaterialsProductConflictError,
-  BillOfMaterialsTypificationConflictError,
   BillOfMaterialsValidationError,
-  BillOfMaterialsVariantConflictError,
   createBillOfMaterials,
 } from '#modules/bills_of_materials/services/create_bill_of_materials'
-export {
-  ProductVariantCandidateTemplateUnavailableError,
-  searchProductVariantCandidates,
-} from '#modules/bills_of_materials/services/search_product_variant_candidates'
 export {
   associateBillOfMaterialsTemplateProduct,
   type AssociateTemplateProductResult,
@@ -25,7 +19,6 @@ export {
   updateBillOfMaterials,
 } from '#modules/bills_of_materials/services/update_bill_of_materials'
 export {
-  ApplyBillOfMaterialsTemplateValidationError,
   BillOfMaterialsTemplateNotFoundError,
   applyBillOfMaterialsTemplate,
 } from '#modules/bills_of_materials/services/apply_bill_of_materials_template'

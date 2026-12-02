@@ -3,10 +3,11 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from '@tanstack/react-query'
 import type {
   AssociateBillOfMaterialsTemplateProductRequest,
-  ApplyBillOfMaterialsTemplateRequest,
+  BillOfMaterialsSummary,
   CreateBillOfMaterialsRequest,
   DeriveBillOfMaterialsTemplateRequest,
   ListBillsOfMaterialsQuery,
@@ -15,25 +16,20 @@ import type {
 } from '@guardiola-foundry/shared-types'
 
 import { listProducts } from '@/features/products/api/endpoints'
-import { ApiRequestError } from '@/lib/api/transport'
+import { invalidateProductionOrderDetail } from '@/features/production-orders/api/queries'
+import { billsOfMaterialsQueryKey } from './bills-of-materials-query-key'
 import {
-  invalidateProductVariantCandidates,
-  productVariantCandidatesQueryKey,
-} from './query-keys'
-import {
+  BillOfMaterialsRequestError,
   associateBillOfMaterialsTemplateProduct,
-  applyBillOfMaterialsTemplate,
   createBillOfMaterials,
   deleteBillOfMaterials,
   deriveBillOfMaterialsTemplate,
   getBillOfMaterials,
   listBillsOfMaterials,
   restoreBillOfMaterials,
-  searchProductVariantCandidates,
   updateBillOfMaterials,
 } from './endpoints'
 
-const billsOfMaterialsQueryKey = ['bills-of-materials'] as const
 const templateProductCandidatesQueryKey = [
   'bills-of-materials',
   'template-product-candidates',
@@ -69,9 +65,12 @@ export function useBillsOfMaterials(
 export function useDeleteBillOfMaterials(token: string) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
-    mutationFn: (id: string) => deleteBillOfMaterials(token, id),
-    onSuccess: () =>
-      invalidateCandidateAffectingBillOfMaterialsQueries(queryClient),
+    mutationFn: ({
+      id,
+    }: Pick<BillOfMaterialsSummary, 'id' | 'productionOrder'>) =>
+      deleteBillOfMaterials(token, id),
+    onSuccess: (_, { productionOrder }) =>
+      invalidateBillOfMaterialsAndOwner(queryClient, productionOrder?.number),
   })
   return {
     deleteBillOfMaterials: mutation.mutateAsync,
@@ -85,8 +84,8 @@ export function useRestoreBillOfMaterials(token: string) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: (id: string) => restoreBillOfMaterials(token, id),
-    onSuccess: () =>
-      invalidateCandidateAffectingBillOfMaterialsQueries(queryClient),
+    onSuccess: ({ productionOrder }) =>
+      invalidateBillOfMaterialsAndOwner(queryClient, productionOrder?.number),
   })
   return {
     restoreBillOfMaterials: mutation.mutateAsync,
@@ -101,8 +100,20 @@ export function useCreateBillOfMaterials(token: string) {
   const mutation = useMutation({
     mutationFn: (payload: CreateBillOfMaterialsRequest) =>
       createBillOfMaterials(token, payload),
-    onSuccess: () =>
-      invalidateCandidateAffectingBillOfMaterialsQueries(queryClient),
+    onSuccess: ({ productionOrder }) =>
+      invalidateBillOfMaterialsAndOwner(queryClient, productionOrder?.number),
+    onError: (error, payload) => {
+      if (
+        payload.kind === 'implementation' &&
+        error instanceof BillOfMaterialsRequestError &&
+        error.status === 409
+      ) {
+        return invalidateProductionOrderDetail(
+          queryClient,
+          payload.productionOrderNumber,
+        )
+      }
+    },
   })
 
   return {
@@ -135,9 +146,12 @@ export function useUpdateBillOfMaterials(
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: billsOfMaterialsQueryKey,
-          exact: true,
+          predicate: ({ queryKey }) => queryKey[1] !== billOfMaterialsId,
         }),
-        invalidateProductVariantCandidates(queryClient),
+        invalidateProductionOrderDetail(
+          queryClient,
+          billOfMaterials.productionOrder?.number,
+        ),
       ])
     },
   })
@@ -147,56 +161,6 @@ export function useUpdateBillOfMaterials(
     isSaving: mutation.isPending,
     saveError: mutation.error,
     resetSaveError: mutation.reset,
-  }
-}
-
-export function useProductVariantCandidates(
-  token: string,
-  search: string,
-  scope: { productId?: string; templateId?: string } = {},
-) {
-  const query = useQuery({
-    queryKey: [
-      ...productVariantCandidatesQueryKey,
-      token,
-      scope.productId
-        ? `product:${scope.productId}`
-        : scope.templateId
-          ? `template:${scope.templateId}`
-          : 'manual',
-      search,
-    ],
-    queryFn: ({ signal }) =>
-      searchProductVariantCandidates(token, search, scope, signal),
-    enabled: search.length > 0,
-    staleTime: 30_000,
-    retry: false,
-  })
-
-  return {
-    ...query,
-    isErrorRetryable: !isCandidateAuthenticationOrAuthorizationError(
-      query.error,
-    ),
-  }
-}
-
-export function useApplyBillOfMaterialsTemplate(
-  token: string,
-  templateId: string,
-) {
-  const queryClient = useQueryClient()
-  const mutation = useMutation({
-    mutationFn: (payload: ApplyBillOfMaterialsTemplateRequest) =>
-      applyBillOfMaterialsTemplate(token, templateId, payload),
-    onSuccess: () =>
-      invalidateCandidateAffectingBillOfMaterialsQueries(queryClient),
-  })
-
-  return {
-    applyTemplate: mutation.mutateAsync,
-    isSaving: mutation.isPending,
-    saveError: mutation.error,
   }
 }
 
@@ -264,14 +228,8 @@ export function useAssociateBillOfMaterialsTemplateProduct(
         billOfMaterialsId,
         payload,
       ),
-    onSuccess: async () => {
-      await Promise.all([
-        invalidateCandidateAffectingBillOfMaterialsQueries(queryClient),
-        queryClient.invalidateQueries({
-          queryKey: templateProductCandidatesQueryKey,
-        }),
-      ])
-    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: billsOfMaterialsQueryKey }),
   })
 
   return {
@@ -281,19 +239,12 @@ export function useAssociateBillOfMaterialsTemplateProduct(
   }
 }
 
-function invalidateCandidateAffectingBillOfMaterialsQueries(
-  queryClient: ReturnType<typeof useQueryClient>,
+function invalidateBillOfMaterialsAndOwner(
+  queryClient: QueryClient,
+  productionOrderNumber?: number,
 ) {
   return Promise.all([
-    queryClient.invalidateQueries({
-      predicate: ({ queryKey }) =>
-        queryKey[0] === billsOfMaterialsQueryKey[0] &&
-        queryKey[1] !== productVariantCandidatesQueryKey[1],
-    }),
-    invalidateProductVariantCandidates(queryClient),
+    queryClient.invalidateQueries({ queryKey: billsOfMaterialsQueryKey }),
+    invalidateProductionOrderDetail(queryClient, productionOrderNumber),
   ])
-}
-
-function isCandidateAuthenticationOrAuthorizationError(error: Error | null) {
-  return error instanceof ApiRequestError && [401, 403].includes(error.status)
 }

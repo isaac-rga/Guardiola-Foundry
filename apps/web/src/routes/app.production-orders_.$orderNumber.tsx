@@ -9,5 +9,10 @@ export const Route = createFileRoute('/app/production-orders_/$orderNumber')({
 function ProductionOrderDetailRoute() {
   const { orderNumber } = Route.useParams()
   const canonicalNumber = orderNumber.replace(/^0+(?=\d)/, '')
-  return <ProductionOrderDetailPage orderNumber={canonicalNumber} />
+  return (
+    <ProductionOrderDetailPage
+      key={canonicalNumber}
+      orderNumber={canonicalNumber}
+    />
+  )
 }

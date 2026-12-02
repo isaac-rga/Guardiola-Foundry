@@ -1,9 +1,9 @@
 import Product from '#models/product'
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import {
-  findImplementationRestorationConflict,
-  lockImplementationDestinationForRestoration,
-} from '#modules/bills_of_materials/services/implementation_destination/index'
+  findCurrentOrderImplementation,
+  lockImplementationOrder,
+} from '#modules/bills_of_materials/services/implementation_order_slot'
 import { loadBillOfMaterialsDetail } from '#modules/bills_of_materials/services/read_bills_of_materials'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
@@ -39,8 +39,9 @@ export async function restoreBillOfMaterials(
     if (candidate.kind === 'template' && candidate.productId !== null) {
       await lockProduct(candidate.productId, trx)
     }
-    if (candidate.kind === 'implementation') {
-      await lockImplementationDestinationForRestoration(candidate, trx)
+    if (candidate.productionOrderId !== null) {
+      const order = await lockImplementationOrder(candidate.productionOrderId, trx)
+      if (!order) return 'not-found'
     }
 
     const billOfMaterialsQuery = BillOfMaterial.query({ client: trx })
@@ -68,8 +69,10 @@ async function findRestoreConflict(
   billOfMaterials: BillOfMaterial,
   trx: TransactionClientContract
 ): Promise<BillOfMaterialsReference | null> {
-  if (billOfMaterials.kind === 'template') {
-    if (billOfMaterials.productId === null) return null
+  if (billOfMaterials.productionOrderId !== null) {
+    return findCurrentOrderImplementation(billOfMaterials.productionOrderId, trx)
+  }
+  if (billOfMaterials.productId !== null) {
     const occupant = await BillOfMaterial.query({ client: trx })
       .where('kind', 'template')
       .where('productId', billOfMaterials.productId)
@@ -78,5 +81,5 @@ async function findRestoreConflict(
     return occupant ? { id: occupant.publicId, name: occupant.name } : null
   }
 
-  return findImplementationRestorationConflict(billOfMaterials, trx)
+  return null
 }

@@ -14,12 +14,12 @@ import {
   type DeriveBillOfMaterialsTemplateRequest,
   type ListBillsOfMaterialsQuery,
   type ListBillsOfMaterialsResponse,
-  type ProductVariantCandidate,
-  type SearchProductVariantCandidatesResponse,
   type UpdateBillOfMaterialsLineRequest,
   type UpdateBillOfMaterialsRequest,
 } from '@guardiola-foundry/shared-types'
 import { z } from 'zod'
+import { billOfMaterialsReferenceSchema } from './bill-of-materials-reference.js'
+import { productionOrderNumberSchema } from './production-orders.js'
 
 const optionalTrimmedText = z
   .union([z.string(), z.null()])
@@ -77,14 +77,8 @@ const billOfMaterialsProductReferenceSchema = z.object({
   availability: billOfMaterialsReferenceAvailabilitySchema,
 })
 
-const billOfMaterialsProductVariantReferenceSchema = z.object({
-  id: z.string().regex(/^PV-[A-Z2-9]{6}$/),
-  name: z.string().min(1),
-  availability: billOfMaterialsReferenceAvailabilitySchema,
-})
-
-const billOfMaterialsReferenceSchema = z.object({
-  id: z.string().regex(/^BOM-[A-Z2-9]{6}$/),
+const billOfMaterialsProductionOrderReferenceSchema = z.object({
+  number: productionOrderNumberSchema,
   name: z.string().min(1),
 })
 
@@ -163,13 +157,11 @@ export const billOfMaterialsSummarySchema = z.object({
   name: billOfMaterialsNameSchema,
   description: z.string().nullable(),
   product: billOfMaterialsProductReferenceSchema.nullable(),
-  productVariant: billOfMaterialsProductVariantReferenceSchema.nullable(),
+  productionOrder: billOfMaterialsProductionOrderReferenceSchema.nullable(),
   origin: billOfMaterialsOriginReferenceSchema.nullable(),
   deletedAt: z.string().datetime({ offset: true }).nullable(),
   descendantCount: z.number().int().nonnegative(),
-  readOnlyReason: z
-    .enum(['bom-deleted', 'product-deleted', 'product-variant-deleted'])
-    .nullable(),
+  readOnlyReason: z.enum(['bom-deleted', 'product-deleted']).nullable(),
   lineCount: z.number().int().nonnegative(),
   verifiedLineCount: z.number().int().nonnegative(),
   attentionCount: z.number().int().nonnegative(),
@@ -185,7 +177,6 @@ export const listBillsOfMaterialsResponseSchema = z.object({
     totalAvailable: z.number().int().nonnegative(),
     templateCount: z.number().int().nonnegative(),
     implementationCount: z.number().int().nonnegative(),
-    withoutProductVariantCount: z.number().int().nonnegative(),
     withUnverifiedLinesCount: z.number().int().nonnegative(),
   }),
 }) satisfies z.ZodType<ListBillsOfMaterialsResponse>
@@ -281,9 +272,7 @@ export const createBillOfMaterialsImplementationRequestSchema = z.object({
   kind: z.literal('implementation'),
   name: billOfMaterialsNameSchema,
   description: optionalTrimmedText,
-  productVariantId: z
-    .string()
-    .regex(/^PV-[A-Z2-9]{6}$/, 'Select a valid Product Variant.'),
+  productionOrderNumber: productionOrderNumberSchema,
   lines: z.array(createBillOfMaterialsLineRequestSchema).default([]),
 }) satisfies z.ZodType<CreateBillOfMaterialsImplementationRequest>
 
@@ -329,69 +318,13 @@ export const updateBillOfMaterialsRequestSchema = z
   })
   .strict() satisfies z.ZodType<UpdateBillOfMaterialsRequest>
 
-export const searchProductVariantCandidatesQuerySchema = z
-  .object({
-    search: z
-      .string()
-      .transform((value) =>
-        value
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .trim()
-          .replace(/\s+/g, ' ')
-          .toLocaleLowerCase(),
-      )
-      .pipe(z.string().min(1)),
-    productId: z
-      .string()
-      .regex(/^P-[A-Z2-9]{6}$/)
-      .optional(),
-    templateId: z
-      .string()
-      .regex(/^BOM-[A-Z2-9]{6}$/)
-      .optional(),
-  })
-  .refine((query) => !(query.productId && query.templateId))
-
-const productVariantCandidateBaseSchema = z.object({
-  id: z.string().regex(/^PV-[A-Z2-9]{6}$/),
-  name: z.string().min(1),
-  status: z.enum(['active', 'inactive']),
-  product: billOfMaterialsProductReferenceSchema,
-})
-
-export const productVariantCandidateSchema = z.discriminatedUnion('outcome', [
-  productVariantCandidateBaseSchema.extend({
-    selectable: z.literal(true),
-    outcome: z.literal('eligible'),
-    existingImplementation: z.null(),
-  }),
-  productVariantCandidateBaseSchema.extend({
-    selectable: z.literal(false),
-    outcome: z.literal('implementation-exists'),
-    existingImplementation: billOfMaterialsReferenceSchema,
-  }),
-  productVariantCandidateBaseSchema.extend({
-    selectable: z.literal(false),
-    outcome: z.enum(['product-unavailable', 'variant-inactive']),
-    existingImplementation: z.null(),
-  }),
-]) satisfies z.ZodType<ProductVariantCandidate>
-
-export const searchProductVariantCandidatesResponseSchema = z.object({
-  items: z.array(productVariantCandidateSchema),
-  hasMore: z.boolean(),
-}) satisfies z.ZodType<SearchProductVariantCandidatesResponse>
-
 export const associateBillOfMaterialsTemplateProductRequestSchema = z.object({
   productId: z.string().regex(/^P-[A-Z2-9]{6}$/),
 }) satisfies z.ZodType<AssociateBillOfMaterialsTemplateProductRequest>
 
 export const applyBillOfMaterialsTemplateRequestSchema = z.object({
   name: billOfMaterialsNameSchema,
-  productVariantId: z
-    .string()
-    .regex(/^PV-[A-Z2-9]{6}$/, 'Select a valid Product Variant.'),
+  productionOrderNumber: productionOrderNumberSchema,
 }) satisfies z.ZodType<ApplyBillOfMaterialsTemplateRequest>
 
 export const deriveBillOfMaterialsTemplateRequestSchema = z.object({

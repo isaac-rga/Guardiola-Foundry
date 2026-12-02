@@ -50,6 +50,7 @@ import {
 } from '@/components/ui/tooltip'
 import { useAppShell } from '@/features/app-shell/authenticated-app-shell'
 import { cn } from '@/lib/utils'
+import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 import { BillOfMaterialsRequestError } from '../api/endpoints'
 import {
   resolveBomBuilderDefaultValues,
@@ -91,22 +92,22 @@ interface BuilderMaterial {
 export function BomBuilderPage({
   context,
   existing,
+  exitLabel = 'Back to catalog',
   onCancel,
   onReload,
   onSaved,
 }: {
   context: BomBuilderContext
   existing?: BillOfMaterialsDetail
+  exitLabel?: string
   onCancel: () => void
   onReload?: () => void
   onSaved: () => void
 }) {
   const { session } = useAppShell()
-  const sourceTemplate =
-    context.kind === 'implementation' ? context.sourceTemplate : undefined
   const derivationSource =
     context.kind === 'template' ? context.sourceBillOfMaterials : undefined
-  const copySource = sourceTemplate ?? derivationSource
+  const copySource = derivationSource
   const initialBillOfMaterials = existing ?? copySource
   const isReadOnly =
     existing?.readOnlyReason !== null && existing?.readOnlyReason !== undefined
@@ -198,15 +199,17 @@ export function BomBuilderPage({
   > | null>(derivationSource?.product ?? null)
   const dragHandleIndex = useRef<number | null>(null)
   const draggedIndex = useRef<number | null>(null)
-  const { blocker, isSaving, saveError, submit } = useBomBuilderPersistence({
-    applicationTemplateId: sourceTemplate?.id,
-    derivationOriginId: derivationSource?.id,
-    existing,
-    fields,
-    form,
-    onSaved,
-    token: session.token,
-  })
+  const { blocker, discardDraft, isSaving, saveError, submit } =
+    useBomBuilderPersistence({
+      derivationOriginId: derivationSource?.id,
+      existing,
+      fields,
+      form,
+      onSaved,
+      token: session.token,
+    })
+
+  const [confirmExit, setConfirmExit] = useState(false)
 
   const addLine = () => {
     append(emptyLine)
@@ -264,7 +267,7 @@ export function BomBuilderPage({
 
   return (
     <div className="space-y-6">
-      <Dialog open={blocker.status === 'blocked'}>
+      <Dialog open={confirmExit || blocker.status === 'blocked'}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>Discard unsaved changes?</DialogTitle>
@@ -273,13 +276,23 @@ export function BomBuilderPage({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={blocker.reset}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setConfirmExit(false)
+                blocker.reset?.()
+              }}
+            >
               Continue editing
             </Button>
             <Button
               type="button"
               variant="destructive"
-              onClick={blocker.proceed}
+              onClick={() => {
+                if (blocker.status === 'blocked') blocker.proceed()
+                else discardDraft(onCancel)
+              }}
             >
               Discard draft
             </Button>
@@ -287,8 +300,15 @@ export function BomBuilderPage({
         </DialogContent>
       </Dialog>
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Back to catalog
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            if (form.formState.isDirty) setConfirmExit(true)
+            else onCancel()
+          }}
+        >
+          {exitLabel}
         </Button>
         <Button
           type="submit"
@@ -324,15 +344,13 @@ export function BomBuilderPage({
                   <FormItem>
                     <div className="flex items-center gap-1.5">
                       <FormLabel className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-                        {context.kind === 'template'
-                          ? 'BOM Name'
-                          : 'BOM Typification'}
+                        BOM Name
                       </FormLabel>
                       <TooltipProvider delayDuration={250}>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <button
-                              aria-label="How to choose a BOM typification"
+                              aria-label="How to choose a BOM name"
                               className="rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                               type="button"
                             >
@@ -367,7 +385,7 @@ export function BomBuilderPage({
               />
               <p className="mt-2 text-sm text-muted-foreground">
                 {context.kind === 'implementation'
-                  ? `BOM Implementation · ${context.productVariant.product.name} · ${context.productVariant.product.id}`
+                  ? 'BOM Implementation'
                   : existing?.product
                     ? `BOM Template · ${existing.product.name} · ${existing.product.id}`
                     : selectedProduct
@@ -391,18 +409,13 @@ export function BomBuilderPage({
               ) : context.kind === 'implementation' ? (
                 <div className="rounded-xl border bg-muted/20 p-4">
                   <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-                    Product Variant
+                    Production Order
                   </p>
                   <p className="mt-2 font-medium">
-                    {context.productVariant.name}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {context.productVariant.id}
-                  </p>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {context.productVariant.product.name} ·{' '}
-                    {context.productVariant.product.id} · Fixed for this
-                    Implementation
+                    {formatProductionOrderNumber(
+                      context.productionOrder.number,
+                    )}{' '}
+                    · {context.productionOrder.name}
                   </p>
                 </div>
               ) : (
@@ -1014,7 +1027,7 @@ function readOnlyReasonMessage(
     return 'This Bill of Materials is deleted. Restore it before editing.'
   if (reason === 'product-deleted')
     return 'The assigned Product is deleted. Restore it before editing this Bill of Materials.'
-  return 'The assigned Product Variant is deleted. Restore it before editing this Bill of Materials.'
+  return null
 }
 
 function shouldShowSaveError(error: Error | null) {
@@ -1024,7 +1037,7 @@ function shouldShowSaveError(error: Error | null) {
   return (
     fields.length === 0 ||
     fields.includes('productId') ||
-    fields.includes('productVariantId')
+    fields.includes('productionOrderNumber')
   )
 }
 

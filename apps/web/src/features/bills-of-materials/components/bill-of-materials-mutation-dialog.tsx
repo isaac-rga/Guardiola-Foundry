@@ -2,6 +2,7 @@ import { RotateCcwIcon, Trash2Icon } from 'lucide-react'
 import type { BillOfMaterialsSummary } from '@guardiola-foundry/shared-types'
 
 import { Button } from '@/components/ui/button'
+import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 import {
   Dialog,
   DialogClose,
@@ -31,6 +32,10 @@ export function BillOfMaterialsMutationDialog({
   target: BillOfMaterialsSummary | null
 }) {
   const restoring = action === 'restore'
+  const productionOrder = target?.productionOrder
+  const relationship = productionOrder
+    ? 'Production Order slot'
+    : 'Product association'
   const conflict =
     error instanceof BillOfMaterialsRestoreConflictError
       ? error.conflictingBillOfMaterials
@@ -46,8 +51,8 @@ export function BillOfMaterialsMutationDialog({
           </DialogTitle>
           <DialogDescription>
             {restoring
-              ? 'Restoring makes this BOM available again and reclaims its exclusive Product or Product Variant relationship.'
-              : 'This removes the BOM from normal views and releases its exclusive Product or Product Variant relationship. Its independent descendants remain available.'}
+              ? `Restoring makes this BOM available again and reclaims its ${relationship}.`
+              : `This removes the BOM from normal views and releases its ${relationship}. Its independent descendants remain available.`}
           </DialogDescription>
         </DialogHeader>
         <div className="rounded-xl border border-border/70 bg-muted/20 px-4 py-3 text-sm">
@@ -55,7 +60,9 @@ export function BillOfMaterialsMutationDialog({
           <p className="mt-1 text-xs text-muted-foreground">
             {target?.kind === 'template'
               ? `Template · ${target.product?.name ?? 'No Product'}`
-              : `Implementation · ${target?.productVariant?.name}`}
+              : productionOrder
+                ? `Implementation · ${formatProductionOrderNumber(productionOrder.number)} · ${productionOrder.name}`
+                : null}
           </p>
           {!restoring && target && target.descendantCount > 0 ? (
             <p className="mt-3 text-xs text-muted-foreground">

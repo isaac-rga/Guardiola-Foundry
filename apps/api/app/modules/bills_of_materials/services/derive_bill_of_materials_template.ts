@@ -1,5 +1,4 @@
 import Product from '#models/product'
-import ProductVariant from '#models/product_variant'
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
 import {
@@ -57,7 +56,7 @@ export async function deriveBillOfMaterialsTemplate(
         description: snapshot.description,
         createdByUserId,
         productId,
-        productVariantId: null,
+        productionOrderId: null,
         originBillOfMaterialsId: origin.id,
       },
       { client: trx }
@@ -83,16 +82,9 @@ async function resolveSourceProductPublicId(
   origin: BillOfMaterial,
   trx: TransactionClientContract
 ) {
-  let productId = origin.productId
-  if (productId === null && origin.productVariantId !== null) {
-    const variantQuery = ProductVariant.query({ client: trx }).where('id', origin.productVariantId)
-    ProductVariant.includeDeleted(variantQuery)
-    const variant = await variantQuery.first()
-    productId = variant?.productId ?? null
-  }
-  if (productId === null) return null
+  if (origin.productId === null) return null
 
-  const productQuery = Product.query({ client: trx }).where('id', productId)
+  const productQuery = Product.query({ client: trx }).where('id', origin.productId)
   Product.includeDeleted(productQuery)
   const product = await productQuery.first()
   return product?.publicId ?? null

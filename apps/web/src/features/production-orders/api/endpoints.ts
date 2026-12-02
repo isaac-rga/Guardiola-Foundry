@@ -2,6 +2,7 @@ import type { SaveProductionOrderRequest } from '@guardiola-foundry/shared-types
 import {
   listProductionOrdersResponseSchema,
   productionOrderSchema,
+  productionOrderDetailSchema,
 } from '@guardiola-foundry/shared-validation'
 
 import {
@@ -26,7 +27,7 @@ export async function getProductionOrder(
 ) {
   const path = `${productionOrdersPath}/${encodeURIComponent(number)}`
   const body = await requestProductionOrders(token, path, { signal })
-  return productionOrderSchema.parse(body)
+  return productionOrderDetailSchema.parse(body)
 }
 
 export async function saveProductionOrder(
@@ -42,7 +43,9 @@ export async function saveProductionOrder(
     method: number === undefined ? 'POST' : 'PUT',
     payload,
   })
-  return productionOrderSchema.parse(body)
+  return number === undefined
+    ? productionOrderSchema.parse(body)
+    : productionOrderDetailSchema.parse(body)
 }
 
 async function requestProductionOrders(

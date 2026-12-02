@@ -9,7 +9,6 @@ import type {
 import { createBillOfMaterialsRequestSchema } from '@guardiola-foundry/shared-validation'
 
 import {
-  useApplyBillOfMaterialsTemplate,
   useCreateBillOfMaterials,
   useDeriveBillOfMaterialsTemplate,
   useUpdateBillOfMaterials,
@@ -19,7 +18,6 @@ import { BillOfMaterialsRequestError } from '../api/endpoints'
 type BuilderFormValues = z.input<typeof createBillOfMaterialsRequestSchema>
 
 export function useBomBuilderPersistence({
-  applicationTemplateId,
   derivationOriginId,
   existing,
   fields,
@@ -27,7 +25,6 @@ export function useBomBuilderPersistence({
   onSaved,
   token,
 }: {
-  applicationTemplateId?: string
   derivationOriginId?: string
   existing?: BillOfMaterialsDetail
   fields: Array<{ id: string }>
@@ -39,10 +36,6 @@ export function useBomBuilderPersistence({
   const derivationMutation = useDeriveBillOfMaterialsTemplate(
     token,
     derivationOriginId ?? '',
-  )
-  const applyMutation = useApplyBillOfMaterialsTemplate(
-    token,
-    applicationTemplateId ?? '',
   )
   const updateMutation = useUpdateBillOfMaterials(token, existing?.id ?? '')
   const allowNavigation = useRef(false)
@@ -67,11 +60,6 @@ export function useBomBuilderPersistence({
         await derivationMutation.deriveTemplate({
           name: values.name,
           productId: values.productId,
-        })
-      } else if (applicationTemplateId && values.kind === 'implementation') {
-        await applyMutation.applyTemplate({
-          name: values.name,
-          productVariantId: values.productVariantId,
         })
       } else if (existing) {
         await updateMutation.updateBillOfMaterials({
@@ -99,15 +87,16 @@ export function useBomBuilderPersistence({
 
   return {
     blocker,
+    discardDraft: (onExit: () => void) => {
+      allowNavigation.current = true
+      onExit()
+    },
     isSaving:
       createMutation.isSaving ||
       derivationMutation.isSaving ||
-      updateMutation.isSaving ||
-      applyMutation.isSaving,
+      updateMutation.isSaving,
     saveError: derivationOriginId
       ? derivationMutation.saveError
-      : applicationTemplateId
-      ? applyMutation.saveError
       : existing
         ? updateMutation.saveError
         : createMutation.saveError,

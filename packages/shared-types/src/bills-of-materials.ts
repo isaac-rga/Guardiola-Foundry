@@ -6,7 +6,6 @@ export type BillOfMaterialsReferenceAvailability = 'available' | 'unavailable'
 export type BillOfMaterialsReadOnlyReason =
   | 'bom-deleted'
   | 'product-deleted'
-  | 'product-variant-deleted'
   | null
 
 export interface BillOfMaterialsUserReference {
@@ -20,10 +19,9 @@ export interface BillOfMaterialsProductReference {
   availability: BillOfMaterialsReferenceAvailability
 }
 
-export interface BillOfMaterialsProductVariantReference {
-  id: string
+export interface BillOfMaterialsProductionOrderReference {
+  number: number
   name: string
-  availability: BillOfMaterialsReferenceAvailability
 }
 
 export interface BillOfMaterialsReference {
@@ -47,7 +45,7 @@ export interface BillOfMaterialsSummary {
   name: string
   description: string | null
   product: BillOfMaterialsProductReference | null
-  productVariant: BillOfMaterialsProductVariantReference | null
+  productionOrder: BillOfMaterialsProductionOrderReference | null
   origin: BillOfMaterialsOriginReference | null
   deletedAt: string | null
   descendantCount: number
@@ -71,7 +69,6 @@ export interface BillsOfMaterialsCatalogSummary {
   totalAvailable: number
   templateCount: number
   implementationCount: number
-  withoutProductVariantCount: number
   withUnverifiedLinesCount: number
 }
 
@@ -177,7 +174,7 @@ export interface CreateBillOfMaterialsImplementationRequest {
   kind: 'implementation'
   name: string
   description: string | null
-  productVariantId: string
+  productionOrderNumber: number
   lines: CreateBillOfMaterialsLineRequest[]
 }
 
@@ -196,50 +193,13 @@ export interface UpdateBillOfMaterialsRequest {
   lines: UpdateBillOfMaterialsLineRequest[]
 }
 
-export type ProductVariantCandidateOutcome =
-  | 'eligible'
-  | 'implementation-exists'
-  | 'product-unavailable'
-  | 'variant-inactive'
-
-interface ProductVariantCandidateBase {
-  id: string
-  name: string
-  status: 'active' | 'inactive'
-  product: BillOfMaterialsProductReference
-}
-
-export type ProductVariantCandidate = ProductVariantCandidateBase &
-  (
-    | {
-        selectable: true
-        outcome: 'eligible'
-        existingImplementation: null
-      }
-    | {
-        selectable: false
-        outcome: 'implementation-exists'
-        existingImplementation: BillOfMaterialsReference
-      }
-    | {
-        selectable: false
-        outcome: 'product-unavailable' | 'variant-inactive'
-        existingImplementation: null
-      }
-  )
-
-export interface SearchProductVariantCandidatesResponse {
-  items: ProductVariantCandidate[]
-  hasMore: boolean
-}
-
 export interface AssociateBillOfMaterialsTemplateProductRequest {
   productId: string
 }
 
 export interface ApplyBillOfMaterialsTemplateRequest {
   name: string
-  productVariantId: string
+  productionOrderNumber: number
 }
 
 export interface DeriveBillOfMaterialsTemplateRequest {

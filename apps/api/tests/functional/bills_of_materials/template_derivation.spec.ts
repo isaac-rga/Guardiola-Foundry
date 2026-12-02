@@ -1,13 +1,8 @@
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
-import ProductVariant from '#models/product_variant'
-import Product from '#models/product'
 import {
   authenticateAs,
-  createProduct,
   createTemplate,
-  createProductVariant,
-  inactivateProduct,
-  updateProductVariant,
+  createProductionOrder,
   createImplementation,
 } from '#tests/functional/bills_of_materials/support/bom_test_support'
 import testUtils from '@adonisjs/core/services/test_utils'
@@ -96,7 +91,7 @@ test.group('Bills of Materials', (group) => {
           description: null,
           created_by_user_id: session.userId,
           product_id: null,
-          product_variant_id: null,
+          production_order_id: null,
           origin_bill_of_materials_id: 999_999,
           created_at: new Date(),
           updated_at: new Date(),
@@ -238,44 +233,27 @@ test.group('Bills of Materials', (group) => {
     assert.equal(withRestoredOrigin.body().lines[0].constructionPiece, 'Original skirt')
   })
 
-  test('derives an unassociated Template from unavailable Product and Variant context', async ({
+  test('derives an unassociated Template from an order-owned Implementation', async ({
     client,
   }) => {
     const session = await authenticateAs(client, 'operator')
-    const productId = await createProduct(client, session.token, 'Unavailable source Product')
-    const variantId = await createProductVariant(client, session.token, productId, 'Unavailable')
+    const orderNumber = await createProductionOrder(client, session.token, 'Custom Model')
     const implementation = await createImplementation(
       client,
       session.token,
-      variantId,
-      'Unavailable implementation'
+      orderNumber,
+      'Order construction'
     )
-
-    await updateProductVariant(
-      client,
-      session.token,
-      productId,
-      variantId,
-      'Unavailable',
-      'inactive'
-    )
-    await inactivateProduct(client, session.token, productId)
-    const fromInactiveContext = await client
+    const derived = await client
       .post(`/bills-of-materials/${implementation.id}/templates`)
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({ name: 'From inactive context' })
-    fromInactiveContext.assertStatus(201)
-    fromInactiveContext.assertBodyContains({ product: null })
+      .bearerToken(session.token)
+      .json({ name: 'Reusable construction' })
 
-    const product = await Product.findByOrFail('publicId', productId)
-    const variant = await ProductVariant.findByOrFail('publicId', variantId)
-    await variant.softDelete()
-    await product.softDelete()
-    const fromDeletedContext = await client
-      .post(`/bills-of-materials/${implementation.id}/templates`)
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({ name: 'From deleted context', productId: null })
-    fromDeletedContext.assertStatus(201)
-    fromDeletedContext.assertBodyContains({ product: null })
+    derived.assertStatus(201)
+    derived.assertBodyContains({
+      product: null,
+      productionOrder: null,
+      origin: { id: implementation.id, kind: 'implementation', availability: 'available' },
+    })
   })
 })

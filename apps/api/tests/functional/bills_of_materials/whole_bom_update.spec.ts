@@ -7,8 +7,6 @@ import {
 import { importMaterialsFromRows } from '#modules/materials/materials_importer'
 import {
   authenticateAs,
-  createProduct,
-  createProductVariant,
   createPatternSet,
 } from '#tests/functional/bills_of_materials/support/bom_test_support'
 import testUtils from '@adonisjs/core/services/test_utils'
@@ -125,124 +123,6 @@ test.group('Bills of Materials', (group) => {
       .header('Authorization', `Bearer ${session.token}`)
     reloaded.assertStatus(200)
     assert.deepEqual(reloaded.body(), updated.body())
-  })
-
-  test('updates an Implementation without allowing its permanent Variant relationship to change', async ({
-    assert,
-    client,
-  }) => {
-    const session = await authenticateAs(client, 'operator')
-    const productId = await createProduct(client, session.token, 'Jackie')
-    const variantId = await createProductVariant(client, session.token, productId, 'Showroom')
-    const otherVariantId = await createProductVariant(client, session.token, productId, 'Editorial')
-    const created = await client
-      .post('/bills-of-materials')
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({
-        kind: 'implementation',
-        name: 'Jackie - Showroom',
-        description: null,
-        productVariantId: variantId,
-        lines: [],
-      })
-    created.assertStatus(201)
-
-    const immutableAttempt = await client
-      .put(`/bills-of-materials/${created.body().id}`)
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({
-        updatedAt: created.body().updatedAt,
-        name: 'Jackie - Editorial',
-        description: null,
-        productVariantId: otherVariantId,
-        lines: [],
-      })
-    immutableAttempt.assertStatus(422)
-
-    const updated = await client
-      .put(`/bills-of-materials/${created.body().id}`)
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({
-        updatedAt: created.body().updatedAt,
-        name: 'Jackie - Refined showroom',
-        description: 'Adjusted construction',
-        lines: [],
-      })
-    updated.assertStatus(200)
-    updated.assertBodyContains({
-      id: created.body().id,
-      kind: 'implementation',
-      name: 'Jackie - Refined showroom',
-      product: { id: productId },
-      productVariant: { id: variantId },
-      origin: null,
-      createdBy: created.body().createdBy,
-      createdAt: created.body().createdAt,
-    })
-    assert.isAbove(Date.parse(updated.body().updatedAt), Date.parse(created.body().updatedAt))
-  })
-
-  test('rejects an Implementation rename to a case-insensitive duplicate typification', async ({
-    assert,
-    client,
-  }) => {
-    const session = await authenticateAs(client, 'operator')
-    const productId = await createProduct(client, session.token, 'Jackie')
-    const showroomId = await createProductVariant(client, session.token, productId, 'Showroom')
-    const editorialId = await createProductVariant(client, session.token, productId, 'Editorial')
-    const existing = await client
-      .post('/bills-of-materials')
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({
-        kind: 'implementation',
-        name: 'Blush construction',
-        description: null,
-        productVariantId: showroomId,
-        lines: [],
-      })
-    existing.assertStatus(201)
-    const created = await client
-      .post('/bills-of-materials')
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({
-        kind: 'implementation',
-        name: 'Editorial construction',
-        description: 'Stable saved description',
-        productVariantId: editorialId,
-        lines: [
-          {
-            constructionPiece: 'Original line',
-            materialId: null,
-            materialQuantity: null,
-            patternSetId: null,
-            lineNote: 'Stable saved note',
-            verified: false,
-          },
-        ],
-      })
-    created.assertStatus(201)
-
-    const response = await client
-      .put(`/bills-of-materials/${created.body().id}`)
-      .header('Authorization', `Bearer ${session.token}`)
-      .json({
-        updatedAt: created.body().updatedAt,
-        name: 'BLUSH CONSTRUCTION',
-        description: 'Must not be saved',
-        lines: [],
-      })
-
-    response.assertStatus(422)
-    response.assertBodyContains({
-      errors: {
-        name: ['Another BOM Implementation in this Product already uses this typification.'],
-      },
-    })
-    const reloaded = await client
-      .get(`/bills-of-materials/${created.body().id}`)
-      .header('Authorization', `Bearer ${session.token}`)
-    reloaded.assertStatus(200)
-    assert.deepEqual(reloaded.body(), created.body())
   })
 
   test('allows only the first concurrent whole-BOM Save and leaves no losing line changes', async ({

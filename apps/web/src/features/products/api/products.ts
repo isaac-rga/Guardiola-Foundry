@@ -13,7 +13,6 @@ import type {
   ProductDetail,
 } from '@guardiola-foundry/shared-types'
 
-import { invalidateProductVariantCandidates } from '@/features/bills-of-materials/api/query-keys'
 import {
   activateProduct,
   createProduct,
@@ -90,7 +89,6 @@ export function useRestoreProduct(token: string, productId: string) {
           queryKey: productListQueryPrefix,
           refetchType: 'all',
         }),
-        invalidateProductVariantCandidates(queryClient),
       ])
     },
   })
@@ -107,7 +105,7 @@ export function useUpdateProduct(token: string, productId: string) {
   const mutation = useMutation({
     mutationFn: (payload: UpdateProductInput) =>
       updateProduct(token, productId, payload),
-    onSuccess: async (updatedProduct) => {
+    onSuccess: (updatedProduct) => {
       queryClient.setQueryData<GetProductResponse>(
         productDetailQueryKey(productId),
         (currentData) => {
@@ -116,7 +114,6 @@ export function useUpdateProduct(token: string, productId: string) {
         },
       )
       reconcileProductListCaches(queryClient, toProductSummary(updatedProduct))
-      await invalidateProductVariantCandidates(queryClient)
     },
   })
 
@@ -143,17 +140,11 @@ export function useProductAvailability(token: string, productId: string) {
       })
       updateProductInListCaches(queryClient, updatedProduct)
 
-      const invalidations = [invalidateProductVariantCandidates(queryClient)]
-
       if (action.type === 'inactivate' && action.inactivateVariants === true) {
-        invalidations.push(
-          queryClient.invalidateQueries({
-            queryKey: productVariantsQueryPrefix(productId),
-          })
-        )
+        await queryClient.invalidateQueries({
+          queryKey: productVariantsQueryPrefix(productId),
+        })
       }
-
-      await Promise.all(invalidations)
     },
   })
 
@@ -188,14 +179,11 @@ export function useDeleteProduct(token: string, productId: string) {
           ),
         })
       }
-      await Promise.all([
-        queryClient.invalidateQueries({
-          predicate: (query) =>
-            decodeProductListQueryKey(query.queryKey)?.includeDeleted === true,
-          refetchType: 'all',
-        }),
-        invalidateProductVariantCandidates(queryClient),
-      ])
+      await queryClient.invalidateQueries({
+        predicate: (query) =>
+          decodeProductListQueryKey(query.queryKey)?.includeDeleted === true,
+        refetchType: 'all',
+      })
     },
   })
 

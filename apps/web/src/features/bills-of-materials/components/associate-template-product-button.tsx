@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { MoreHorizontalIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,6 @@ export function AssociateTemplateProductButton({
   billOfMaterialsId,
   billOfMaterialsName,
   canAssociateProduct,
-  canCreateImplementation,
   isAdmin,
   isDeleted,
   isReadOnly,
@@ -23,25 +22,21 @@ export function AssociateTemplateProductButton({
   onEdit,
   onRestore,
   onDeriveTemplate,
-  onCreateImplementation,
   token,
 }: {
   billOfMaterialsId: string
   billOfMaterialsName: string
   canAssociateProduct: boolean
-  canCreateImplementation: boolean
   isAdmin: boolean
   isDeleted: boolean
   isReadOnly: boolean
   onDelete: () => void
-  onCreateImplementation: (returnFocusElement: HTMLButtonElement | null) => void
   onDeriveTemplate: () => void
   onEdit: () => void
   onRestore: () => void
   token: string
 }) {
   const [isPickerOpen, setIsPickerOpen] = useState(false)
-  const actionTriggerRef = useRef<HTMLButtonElement>(null)
   const association = useAssociateBillOfMaterialsTemplateProduct(
     token,
     billOfMaterialsId,
@@ -53,7 +48,6 @@ export function AssociateTemplateProductButton({
         <DropdownMenuTrigger asChild>
           <Button
             aria-label={`Actions for ${billOfMaterialsName}`}
-            ref={actionTriggerRef}
             size="icon-sm"
             type="button"
             variant="ghost"
@@ -73,13 +67,6 @@ export function AssociateTemplateProductButton({
           {canAssociateProduct ? (
             <DropdownMenuItem onSelect={() => setIsPickerOpen(true)}>
               Associate Product
-            </DropdownMenuItem>
-          ) : null}
-          {canCreateImplementation ? (
-            <DropdownMenuItem
-              onSelect={() => onCreateImplementation(actionTriggerRef.current)}
-            >
-              Create Implementation
             </DropdownMenuItem>
           ) : null}
           {isDeleted && isAdmin ? (

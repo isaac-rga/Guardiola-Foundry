@@ -1,21 +1,15 @@
-import { CopyPlusIcon, FileStackIcon, PlusIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { PlusIcon } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import type {
   BillOfMaterialsSummary,
   ListBillsOfMaterialsQuery,
-  ProductVariantCandidate,
 } from '@guardiola-foundry/shared-types'
 
 import { PageHeader } from '@/components/app/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import {
   Table,
   TableBody,
@@ -29,6 +23,7 @@ import {
   useExpireSessionOnUnauthorized,
 } from '@/features/app-shell/authenticated-app-shell'
 import { cn } from '@/lib/utils'
+import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 import { ApiRequestError } from '@/lib/api/transport'
 import {
   useBillsOfMaterials,
@@ -43,23 +38,15 @@ import {
   CatalogSummary,
   CostProjection,
 } from './components/catalog-presentation'
-import { ProductVariantCandidateDialog } from './components/product-variant-candidate-dialog'
 
 export function BillsOfMaterialsCatalogPage({
   onCreateTemplate,
-  onCreateImplementation,
-  onApplyTemplate,
   onDeriveTemplate,
   onEdit,
   filters,
   onFiltersChange,
 }: {
   onCreateTemplate: () => void
-  onCreateImplementation: (candidate: ProductVariantCandidate) => void
-  onApplyTemplate: (
-    templateId: string,
-    candidate: ProductVariantCandidate,
-  ) => void
   onDeriveTemplate: (originId: string) => void
   onEdit: (billOfMaterialsId: string) => void
   filters: ListBillsOfMaterialsQuery
@@ -133,33 +120,15 @@ export function BillsOfMaterialsCatalogPage({
     action: 'delete' | 'restore'
     target: BillOfMaterialsSummary
   } | null>(null)
-  const [variantDialogOpen, setVariantDialogOpen] = useState(false)
-  const [applicationTemplateId, setApplicationTemplateId] = useState<
-    string | null
-  >(null)
-  const variantDialogReturnFocusRef = useRef<HTMLElement | null>(null)
-
-  const openManualCandidateDialog = (
-    returnFocusElement?: HTMLElement | null,
-  ) => {
-    variantDialogReturnFocusRef.current =
-      returnFocusElement ??
-      (document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null)
-    setVariantDialogOpen(true)
-  }
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Bills of Materials"
-        description="Browse reusable Templates and Product Variant Implementations in one operational catalog."
+        description="Browse reusable Templates and Production Order Implementations."
         action={
-          <CreateBomMenu
-            onCreateImplementation={openManualCandidateDialog}
-            onCreateTemplate={onCreateTemplate}
-          />
+          <Button onClick={onCreateTemplate} type="button">
+            <PlusIcon /> Create Template
+          </Button>
         }
       />
 
@@ -221,8 +190,6 @@ export function BillsOfMaterialsCatalogPage({
           summary ? (
             <CatalogEmptyState
               filtered={hasActiveFilters || summary.totalAvailable > 0}
-              onCreateImplementation={() => openManualCandidateDialog()}
-              onCreateTemplate={onCreateTemplate}
             />
           ) : null}
           {!loadError && billsOfMaterials.length > 0 ? (
@@ -231,7 +198,7 @@ export function BillsOfMaterialsCatalogPage({
                 <TableRow>
                   <TableHead>Bill of Materials</TableHead>
                   <TableHead>Kind</TableHead>
-                  <TableHead>Product context</TableHead>
+                  <TableHead>Association</TableHead>
                   <TableHead>Origin</TableHead>
                   <TableHead className="text-right">Cost projection</TableHead>
                   <TableHead className="text-right">Lines</TableHead>
@@ -278,7 +245,22 @@ export function BillsOfMaterialsCatalogPage({
                       </Badge>
                     </TableCell>
                     <TableCell className="whitespace-normal align-top">
-                      {billOfMaterials.product ? (
+                      {billOfMaterials.productionOrder ? (
+                        <Link
+                          className="font-medium underline-offset-4 hover:underline"
+                          to="/app/production-orders/$orderNumber"
+                          params={{
+                            orderNumber: String(
+                              billOfMaterials.productionOrder.number,
+                            ),
+                          }}
+                        >
+                          {formatProductionOrderNumber(
+                            billOfMaterials.productionOrder.number,
+                          )}{' '}
+                          · {billOfMaterials.productionOrder.name}
+                        </Link>
+                      ) : billOfMaterials.product ? (
                         <div className="space-y-1">
                           <p>
                             <span className="font-medium">
@@ -288,12 +270,6 @@ export function BillsOfMaterialsCatalogPage({
                               · {billOfMaterials.product.id}
                             </span>
                           </p>
-                          {billOfMaterials.productVariant ? (
-                            <p className="text-xs">
-                              {billOfMaterials.productVariant.name} ·{' '}
-                              {billOfMaterials.productVariant.id}
-                            </p>
-                          ) : null}
                         </div>
                       ) : (
                         <div className="space-y-1">
@@ -366,12 +342,6 @@ export function BillsOfMaterialsCatalogPage({
                           billOfMaterials.kind === 'template' &&
                           billOfMaterials.product === null
                         }
-                        canCreateImplementation={
-                          !billOfMaterials.deletedAt &&
-                          billOfMaterials.kind === 'template' &&
-                          billOfMaterials.product !== null &&
-                          billOfMaterials.product.availability === 'available'
-                        }
                         token={session.token}
                         isAdmin={isAdmin}
                         isDeleted={billOfMaterials.deletedAt !== null}
@@ -394,11 +364,6 @@ export function BillsOfMaterialsCatalogPage({
                             target: billOfMaterials,
                           })
                         }}
-                        onCreateImplementation={(returnFocusElement) => {
-                          variantDialogReturnFocusRef.current =
-                            returnFocusElement
-                          setApplicationTemplateId(billOfMaterials.id)
-                        }}
                       />
                     </TableCell>
                   </TableRow>
@@ -408,13 +373,6 @@ export function BillsOfMaterialsCatalogPage({
           ) : null}
         </CardContent>
       </Card>
-      <ProductVariantCandidateDialog
-        open={variantDialogOpen}
-        returnFocusRef={variantDialogReturnFocusRef}
-        token={session.token}
-        onOpenChange={setVariantDialogOpen}
-        onSelect={onCreateImplementation}
-      />
       <BillOfMaterialsMutationDialog
         action={pendingMutation?.action ?? 'delete'}
         error={
@@ -446,68 +404,13 @@ export function BillsOfMaterialsCatalogPage({
               await restoration.restoreBillOfMaterials(
                 pendingMutation.target.id,
               )
-            else await deletion.deleteBillOfMaterials(pendingMutation.target.id)
+            else await deletion.deleteBillOfMaterials(pendingMutation.target)
             setPendingMutation(null)
           } catch {
             // Keep the dialog open with the server result and current catalog state.
           }
         }}
       />
-      <ProductVariantCandidateDialog
-        open={applicationTemplateId !== null}
-        returnFocusRef={variantDialogReturnFocusRef}
-        templateId={applicationTemplateId ?? undefined}
-        token={session.token}
-        onOpenChange={(open) => {
-          if (!open) setApplicationTemplateId(null)
-        }}
-        onSelect={(candidate) => {
-          if (applicationTemplateId)
-            onApplyTemplate(applicationTemplateId, candidate)
-        }}
-      />
     </div>
-  )
-}
-
-function CreateBomMenu({
-  onCreateImplementation,
-  onCreateTemplate,
-}: {
-  onCreateImplementation: (returnFocusElement: HTMLButtonElement | null) => void
-  onCreateTemplate: () => void
-}) {
-  const triggerRef = useRef<HTMLButtonElement>(null)
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button ref={triggerRef} type="button">
-          <PlusIcon /> Create BOM
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuItem
-          onSelect={() => onCreateImplementation(triggerRef.current)}
-        >
-          <CopyPlusIcon />
-          <div>
-            <p className="font-medium">BOM Implementation</p>
-            <p className="text-xs text-muted-foreground">
-              Start manually for a Product Variant
-            </p>
-          </div>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onCreateTemplate}>
-          <FileStackIcon />
-          <div>
-            <p className="font-medium">BOM Template</p>
-            <p className="text-xs text-muted-foreground">
-              Create a reusable construction
-            </p>
-          </div>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }

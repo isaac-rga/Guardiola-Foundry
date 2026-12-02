@@ -1,24 +1,20 @@
 import {
   associateBillOfMaterialsTemplateProductRequestSchema,
-  applyBillOfMaterialsTemplateRequestSchema,
   billOfMaterialsDetailSchema,
   billOfMaterialsRestoreConflictResponseSchema,
   createBillOfMaterialsRequestSchema,
   deriveBillOfMaterialsTemplateRequestSchema,
   listBillsOfMaterialsResponseSchema,
-  searchProductVariantCandidatesResponseSchema,
   updateBillOfMaterialsRequestSchema,
 } from '@guardiola-foundry/shared-validation'
 import type {
   AssociateBillOfMaterialsTemplateProductRequest,
-  ApplyBillOfMaterialsTemplateRequest,
   BillOfMaterialsDetail,
   BillOfMaterialsRestoreConflictResponse,
   CreateBillOfMaterialsRequest,
   DeriveBillOfMaterialsTemplateRequest,
   ListBillsOfMaterialsQuery,
   ListBillsOfMaterialsResponse,
-  SearchProductVariantCandidatesResponse,
   UpdateBillOfMaterialsRequest,
 } from '@guardiola-foundry/shared-types'
 
@@ -176,35 +172,6 @@ export async function createBillOfMaterials(
   return billOfMaterialsDetailSchema.parse(body)
 }
 
-export async function applyBillOfMaterialsTemplate(
-  token: string,
-  templateId: string,
-  payload: ApplyBillOfMaterialsTemplateRequest,
-): Promise<BillOfMaterialsDetail> {
-  const response = await fetch(
-    resolveApiUrl(`/bills-of-materials/${templateId}/implementations`),
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(
-        applyBillOfMaterialsTemplateRequestSchema.parse(payload),
-      ),
-    },
-  )
-  const body = await response.json()
-  if (!response.ok) {
-    throw new BillOfMaterialsRequestError(
-      getResponseErrorMessage(body, 'Unable to create the Implementation.'),
-      readFieldErrors(body),
-      response.status,
-    )
-  }
-  return billOfMaterialsDetailSchema.parse(body)
-}
-
 export async function deriveBillOfMaterialsTemplate(
   token: string,
   originId: string,
@@ -280,33 +247,6 @@ export async function updateBillOfMaterials(
     )
   }
   return billOfMaterialsDetailSchema.parse(body)
-}
-
-export async function searchProductVariantCandidates(
-  token: string,
-  search: string,
-  scope: { productId?: string; templateId?: string } = {},
-  signal?: AbortSignal,
-): Promise<SearchProductVariantCandidatesResponse> {
-  const url = new URL(
-    resolveApiUrl('/bills-of-materials/product-variant-candidates'),
-  )
-  url.searchParams.set('search', search)
-  if (scope.productId) url.searchParams.set('productId', scope.productId)
-  if (scope.templateId) url.searchParams.set('templateId', scope.templateId)
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${token}` },
-    signal,
-  })
-  const body = await response.json()
-  if (!response.ok) {
-    throw new ApiRequestError(
-      getResponseErrorMessage(body, 'Unable to search Product Variants.'),
-      response.status,
-    )
-  }
-  return searchProductVariantCandidatesResponseSchema.parse(body)
 }
 
 function readFieldErrors(body: unknown): Record<string, string[]> {

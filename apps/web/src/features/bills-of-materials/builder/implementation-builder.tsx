@@ -1,17 +1,18 @@
-import type { ProductVariantCandidate } from '@guardiola-foundry/shared-types'
+import type { BillOfMaterialsProductionOrderReference } from '@guardiola-foundry/shared-types'
 
 import { BomBuilderPage } from './bom-builder-page'
 
 export function ImplementationBuilder({
   onExit,
-  productVariant,
+  productionOrder,
 }: {
   onExit: () => void
-  productVariant: Pick<ProductVariantCandidate, 'id' | 'name' | 'product'>
+  productionOrder: BillOfMaterialsProductionOrderReference
 }) {
   return (
     <BomBuilderPage
-      context={{ kind: 'implementation', productVariant }}
+      context={{ kind: 'implementation', productionOrder }}
+      exitLabel="Back to Production Order"
       onCancel={onExit}
       onSaved={onExit}
     />

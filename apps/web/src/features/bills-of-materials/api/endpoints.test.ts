@@ -14,7 +14,6 @@ it('lists a filtered Bills of Materials catalog from the same origin when no API
       totalAvailable: 0,
       templateCount: 0,
       implementationCount: 0,
-      withoutProductVariantCount: 0,
       withUnverifiedLinesCount: 0,
     },
   }

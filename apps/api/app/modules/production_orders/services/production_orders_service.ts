@@ -1,6 +1,8 @@
+import { findCurrentOrderImplementation } from '#modules/bills_of_materials/services/implementation_order_slot'
 import ProductionOrder from '#modules/production_orders/models/production_order'
 import type {
   ProductionOrder as ProductionOrderResponse,
+  ProductionOrderDetail,
   SaveProductionOrderRequest,
 } from '@guardiola-foundry/shared-types'
 import { productionOrderNumberSchema } from '@guardiola-foundry/shared-validation'
@@ -10,9 +12,9 @@ export async function listProductionOrders() {
   return orders.map(serializeProductionOrder)
 }
 
-export async function getProductionOrder(number: number) {
+export async function getProductionOrder(number: number): Promise<ProductionOrderDetail | null> {
   const order = await findProductionOrder(number)
-  return order ? serializeProductionOrder(order) : null
+  return order ? serializeProductionOrderDetail(order) : null
 }
 
 export async function createProductionOrder(payload: SaveProductionOrderRequest) {
@@ -29,7 +31,7 @@ export async function updateProductionOrder(number: number, payload: SaveProduct
 
   order.merge({ name: payload.name, storeReference: payload.storeReference || null })
   await order.save()
-  return serializeProductionOrder(order)
+  return serializeProductionOrderDetail(order)
 }
 
 async function findProductionOrder(number: number) {
@@ -39,4 +41,13 @@ async function findProductionOrder(number: number) {
 
 function serializeProductionOrder(order: ProductionOrder): ProductionOrderResponse {
   return { number: order.id, name: order.name, storeReference: order.storeReference }
+}
+
+async function serializeProductionOrderDetail(
+  order: ProductionOrder
+): Promise<ProductionOrderDetail> {
+  return {
+    ...serializeProductionOrder(order),
+    currentImplementation: await findCurrentOrderImplementation(order.id),
+  }
 }

@@ -43,11 +43,7 @@ export function ExistingBomBuilder({
       ? ({ kind: 'template' } as const)
       : ({
           kind: 'implementation',
-          productVariant: {
-            id: billOfMaterials.productVariant!.id,
-            name: billOfMaterials.productVariant!.name,
-            product: billOfMaterials.product!,
-          },
+          productionOrder: billOfMaterials.productionOrder!,
         } as const)
 
   return (

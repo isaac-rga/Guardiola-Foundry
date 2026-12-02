@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
+import { ArrowRightIcon } from 'lucide-react'
 
 import { PageHeader } from '@/components/app/page-header'
 import { Button } from '@/components/ui/button'
@@ -7,6 +9,7 @@ import {
   useAppShell,
   useExpireSessionOnUnauthorized,
 } from '@/features/app-shell/authenticated-app-shell'
+import { ImplementationBuilder } from '@/features/bills-of-materials/builder/implementation-builder'
 import { useProductionOrderDetail } from '@/features/production-orders/api/queries'
 import { ProductionOrderDialog } from '@/features/production-orders/components/production-order-dialog'
 import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
@@ -19,6 +22,17 @@ export function ProductionOrderDetailPage({
   const { session } = useAppShell()
   const order = useProductionOrderDetail(session.token, orderNumber)
   const sessionExpired = useExpireSessionOnUnauthorized(order.error)
+  const [isCreatingBom, setIsCreatingBom] = useState(false)
+
+  if (isCreatingBom && order.data) {
+    return (
+      <ImplementationBuilder
+        productionOrder={order.data}
+        onExit={() => setIsCreatingBom(false)}
+      />
+    )
+  }
+  const currentImplementation = order.data?.currentImplementation
 
   return (
     <div className="space-y-6">
@@ -49,7 +63,7 @@ export function ProductionOrderDetailPage({
           />
           <Card>
             <CardContent>
-              <dl className="grid gap-4 sm:grid-cols-2">
+              <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <dt className="text-sm text-muted-foreground">
                     Production Order Number
@@ -64,6 +78,37 @@ export function ProductionOrderDetailPage({
                   </dt>
                   <dd className="wrap-anywhere">
                     {order.data.storeReference ?? '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-muted-foreground">
+                    BOM Implementation
+                  </dt>
+                  <dd className="wrap-anywhere">
+                    {currentImplementation ? (
+                      <Link
+                        className="text-sm font-medium leading-5 text-primary underline-offset-4 hover:underline"
+                        to="/app/bills-of-materials"
+                        search={{
+                          screen: 'builder',
+                          billOfMaterialsId: currentImplementation.id,
+                        }}
+                      >
+                        {currentImplementation.name}
+                        <ArrowRightIcon
+                          aria-hidden="true"
+                          className="ml-1 inline size-3.5 align-[-0.125em]"
+                        />
+                      </Link>
+                    ) : (
+                      <Button
+                        onClick={() => setIsCreatingBom(true)}
+                        size="sm"
+                        type="button"
+                      >
+                        Create from scratch
+                      </Button>
+                    )}
                   </dd>
                 </div>
               </dl>

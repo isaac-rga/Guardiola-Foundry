@@ -1,10 +1,13 @@
 import type { z } from 'zod'
+import { BILL_OF_MATERIALS_NAME_MAX_LENGTH } from '@guardiola-foundry/shared-types'
 import type {
   BillOfMaterialsDetail,
   BillOfMaterialsLine,
-  ProductVariantCandidate,
+  BillOfMaterialsProductionOrderReference,
 } from '@guardiola-foundry/shared-types'
 import { createBillOfMaterialsRequestSchema } from '@guardiola-foundry/shared-validation'
+
+import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 
 export type BomBuilderFormValues = z.input<
   typeof createBillOfMaterialsRequestSchema
@@ -14,8 +17,7 @@ export type BomBuilderContext =
   | { kind: 'template'; sourceBillOfMaterials?: BillOfMaterialsDetail }
   | {
       kind: 'implementation'
-      productVariant: Pick<ProductVariantCandidate, 'id' | 'name' | 'product'>
-      sourceTemplate?: BillOfMaterialsDetail
+      productionOrder: BillOfMaterialsProductionOrderReference
     }
 
 export function resolveBomBuilderDefaultValues({
@@ -42,7 +44,7 @@ export function resolveBomBuilderDefaultValues({
       kind: 'implementation',
       name: existing.name,
       description: existing.description,
-      productVariantId: existing.productVariant!.id,
+      productionOrderNumber: existing.productionOrder!.number,
       lines,
     }
   }
@@ -69,24 +71,16 @@ export function resolveBomBuilderDefaultValues({
     }
   }
 
-  if (!context.sourceTemplate) {
-    return {
-      kind: 'implementation',
-      name: '',
-      description: null,
-      productVariantId: context.productVariant.id,
-      lines: [],
-    }
-  }
-
+  const { name, number } = context.productionOrder
   return {
     kind: 'implementation',
-    name: '',
-    description: context.sourceTemplate.description,
-    productVariantId: context.productVariant.id,
-    lines: context.sourceTemplate.lines.map((line) =>
-      mapLineDefaultValues(line, false),
-    ),
+    name: `${formatProductionOrderNumber(number)} / ${name}`
+      .slice(0, BILL_OF_MATERIALS_NAME_MAX_LENGTH)
+      .replace(/[\uD800-\uDBFF]$/u, '')
+      .trimEnd(),
+    description: null,
+    productionOrderNumber: number,
+    lines: [],
   }
 }
 

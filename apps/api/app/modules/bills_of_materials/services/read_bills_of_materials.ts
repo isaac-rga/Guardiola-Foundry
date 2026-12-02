@@ -1,7 +1,6 @@
 import Material from '#models/material'
 import MaterialSource from '#models/material_source'
 import Product from '#models/product'
-import ProductVariant from '#models/product_variant'
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import type BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
 import PatternSet from '#modules/pattern_sets/models/pattern_set'
@@ -26,10 +25,7 @@ export async function listBillsOfMaterials(
   const query = BillOfMaterial.query()
     .preload('createdBy')
     .preload('product', (productQuery) => Product.includeDeleted(productQuery))
-    .preload('productVariant', (variantQuery) => {
-      ProductVariant.includeDeleted(variantQuery)
-      variantQuery.preload('product', (productQuery) => Product.includeDeleted(productQuery))
-    })
+    .preload('productionOrder')
     .preload('origin', (originQuery) => BillOfMaterial.includeDeleted(originQuery))
     .preload('lines', (linesQuery) => {
       linesQuery.preload('patternSet')
@@ -88,10 +84,7 @@ function serializeBillOfMaterials(
   billOfMaterials: BillOfMaterial,
   descendantCount: number
 ): BillOfMaterialsSummary {
-  const product =
-    billOfMaterials.productId === null
-      ? billOfMaterials.productVariant?.product
-      : billOfMaterials.product
+  const { product, productionOrder } = billOfMaterials
   const costProjection = calculateBomCostProjection(billOfMaterials.lines)
 
   return {
@@ -109,20 +102,9 @@ function serializeBillOfMaterials(
               ? 'available'
               : 'unavailable',
         },
-    productVariant:
-      billOfMaterials.productVariantId === null
-        ? null
-        : {
-            id: billOfMaterials.productVariant.publicId,
-            name: billOfMaterials.productVariant.name,
-            availability:
-              billOfMaterials.productVariant.deletedAt === null &&
-              billOfMaterials.productVariant.status === 'active' &&
-              product?.deletedAt === null &&
-              product.productStatus === 'active'
-                ? 'available'
-                : 'unavailable',
-          },
+    productionOrder: productionOrder
+      ? { number: productionOrder.id, name: productionOrder.name }
+      : null,
     origin:
       billOfMaterials.originBillOfMaterialsId === null
         ? null
@@ -157,8 +139,6 @@ function summarizeAvailableCatalog(
     totalAvailable: billsOfMaterials.length,
     templateCount: billsOfMaterials.filter((item) => item.kind === 'template').length,
     implementationCount: billsOfMaterials.filter((item) => item.kind === 'implementation').length,
-    withoutProductVariantCount: billsOfMaterials.filter((item) => item.productVariant === null)
-      .length,
     withUnverifiedLinesCount: billsOfMaterials.filter(
       (item) => item.verifiedLineCount < item.lineCount
     ).length,
@@ -178,8 +158,8 @@ function matchesCatalogFilters(
     billOfMaterials.id,
     billOfMaterials.product?.name,
     billOfMaterials.product?.id,
-    billOfMaterials.productVariant?.name,
-    billOfMaterials.productVariant?.id,
+    billOfMaterials.productionOrder?.name,
+    billOfMaterials.productionOrder?.number.toString().padStart(5, '0'),
     billOfMaterials.origin?.name,
     billOfMaterials.origin?.id,
   ].some((value) => value !== undefined && normalizeCatalogSearch(value).includes(search))
@@ -200,7 +180,6 @@ function resolveReadOnlyReason(
 ): BillOfMaterialsSummary['readOnlyReason'] {
   if (billOfMaterials.deletedAt) return 'bom-deleted'
   if (product?.deletedAt) return 'product-deleted'
-  if (billOfMaterials.productVariant?.deletedAt) return 'product-variant-deleted'
   return null
 }
 
@@ -260,10 +239,7 @@ async function loadBillOfMaterials(
     .where('publicId', publicId)
     .preload('createdBy')
     .preload('product', (productQuery) => Product.includeDeleted(productQuery))
-    .preload('productVariant', (variantQuery) => {
-      ProductVariant.includeDeleted(variantQuery)
-      variantQuery.preload('product', (productQuery) => Product.includeDeleted(productQuery))
-    })
+    .preload('productionOrder')
     .preload('origin', (originQuery) => BillOfMaterial.includeDeleted(originQuery))
     .preload('lines', (lines) => {
       lines

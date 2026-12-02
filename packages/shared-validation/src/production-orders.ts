@@ -1,8 +1,10 @@
 import type {
   ProductionOrder,
+  ProductionOrderDetail,
   SaveProductionOrderRequest,
 } from '@guardiola-foundry/shared-types'
 import { z } from 'zod'
+import { billOfMaterialsReferenceSchema } from './bill-of-materials-reference.js'
 
 export const productionOrderNumberSchema = z.int32().positive()
 
@@ -11,6 +13,10 @@ export const productionOrderSchema = z.object({
   name: z.string().min(1),
   storeReference: z.string().nullable(),
 }) satisfies z.ZodType<ProductionOrder>
+
+export const productionOrderDetailSchema = productionOrderSchema.extend({
+  currentImplementation: billOfMaterialsReferenceSchema.nullable(),
+}) satisfies z.ZodType<ProductionOrderDetail>
 
 export const listProductionOrdersResponseSchema = z.array(productionOrderSchema)
 

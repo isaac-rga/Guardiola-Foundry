@@ -44,6 +44,7 @@ it('lets an Operator register, open, and edit a Production Order', async () => {
     number: 1042,
     name: 'Custom chapel veil',
     storeReference: '0042',
+    currentImplementation: null,
   }
   const sixDigitOrder = {
     number: 100042,
@@ -184,4 +185,251 @@ it('lets an Operator register, open, and edit a Production Order', async () => {
     screen.getByRole('heading', { name: 'Custom cathedral veil' }),
   ).toBeInTheDocument()
   expect(screen.getByText('01042', { exact: true })).toBeInTheDocument()
+})
+
+it('starts an Implementation with an editable name and opens it from its Production Order', async () => {
+  const user = userEvent.setup()
+  const session = {
+    tokenType: 'Bearer',
+    expiresAt: '2027-11-27T18:00:00.000Z',
+    user: {
+      id: 1,
+      email: 'operator@example.com',
+      role: 'operator',
+      active: true,
+    },
+  }
+  localStorage.setItem(
+    AUTH_SESSION_STORAGE_KEY,
+    JSON.stringify({ ...session, token: 'operator-token' }),
+  )
+  let order = {
+    number: 1042,
+    name: 'Custom chapel veil',
+    storeReference: '0042',
+  }
+  const bom = {
+    id: 'BOM-ABCDEF',
+    name: 'Chapel train requirements',
+    kind: 'implementation',
+    description: null,
+    product: null,
+    productionOrder: { number: order.number, name: order.name },
+    origin: null,
+    deletedAt: null,
+    descendantCount: 0,
+    readOnlyReason: null,
+    lineCount: 0,
+    verifiedLineCount: 0,
+    attentionCount: 0,
+    costProjection: {
+      availability: 'unavailable',
+      amountCents: null,
+      excludedLineCount: 0,
+    },
+    createdBy: { id: session.user.id, email: session.user.email },
+    createdAt: '2026-12-02T18:00:00.000Z',
+    updatedAt: '2026-12-02T18:00:00.000Z',
+    lines: [],
+  }
+  let saved = false
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const { pathname } = new URL(String(input))
+    if (pathname === '/auth/me') return Response.json(session)
+    if (pathname === '/production-orders/1042') {
+      if (init?.method === 'PUT') {
+        const { name } = JSON.parse(String(init.body))
+        order = { ...order, name }
+      }
+      return Response.json({
+        ...order,
+        currentImplementation: saved ? { id: bom.id, name: bom.name } : null,
+      })
+    }
+    if (pathname === '/bills-of-materials' && init?.method === 'POST') {
+      expect(JSON.parse(String(init.body))).toEqual({
+        kind: 'implementation',
+        name: bom.name,
+        description: null,
+        productionOrderNumber: order.number,
+        lines: [],
+      })
+      saved = true
+      return Response.json(bom, { status: 201 })
+    }
+    const current = {
+      ...bom,
+      productionOrder: { number: order.number, name: order.name },
+    }
+    if (pathname === `/bills-of-materials/${bom.id}` && saved)
+      return Response.json(current)
+    if (pathname === '/bills-of-materials') {
+      return Response.json({
+        billsOfMaterials: [current],
+        summary: {
+          totalAvailable: 1,
+          templateCount: 0,
+          implementationCount: 1,
+          withUnverifiedLinesCount: 0,
+        },
+      })
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({
+      initialEntries: ['/app/production-orders/1042'],
+    }),
+  })
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Create from scratch' }),
+  )
+  const name = screen.getByRole('textbox', { name: 'BOM Name' })
+  expect(name).toHaveValue('01042 / Custom chapel veil')
+  await user.clear(name)
+  await user.type(name, bom.name)
+  await user.click(
+    screen.getByRole('button', { name: 'Back to Production Order' }),
+  )
+  const discard = screen.getByRole('dialog', {
+    name: 'Discard unsaved changes?',
+  })
+  await user.click(
+    within(discard).getByRole('button', { name: 'Continue editing' }),
+  )
+  expect(name).toHaveValue(bom.name)
+  await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+
+  const open = await screen.findByRole('link', { name: bom.name })
+  expect(open.closest('dl')).toHaveTextContent('Store Reference')
+  expect(open).toHaveAttribute(
+    'href',
+    `/app/bills-of-materials?screen=builder&billOfMaterialsId=${bom.id}`,
+  )
+  expect(
+    screen.queryByRole('button', { name: 'Create from scratch' }),
+  ).toBeNull()
+  await user.click(open)
+  expect(await screen.findByRole('textbox', { name: 'BOM Name' })).toHaveValue(
+    bom.name,
+  )
+
+  await user.click(screen.getByRole('button', { name: 'Back to catalog' }))
+  await user.click(
+    await screen.findByRole('link', { name: '01042 · Custom chapel veil' }),
+  )
+  await user.click(
+    await screen.findByRole('button', { name: 'Edit Production Order' }),
+  )
+  const editOrder = within(
+    screen.getByRole('dialog', { name: 'Edit Production Order' }),
+  )
+  const orderName = editOrder.getByLabelText('Production Order name')
+  await user.clear(orderName)
+  await user.type(orderName, 'Custom cathedral veil')
+  await user.click(editOrder.getByRole('button', { name: 'Save changes' }))
+  await screen.findByRole('heading', { name: 'Custom cathedral veil' })
+  expect(screen.getByRole('link', { name: bom.name })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('link', { name: 'Bills of Materials' }))
+  expect(
+    await screen.findByRole('link', { name: '01042 · Custom cathedral veil' }),
+  ).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: bom.name }))
+  expect(
+    await screen.findByText('01042 · Custom cathedral veil'),
+  ).toBeInTheDocument()
+})
+
+it('retains a draft after a concurrent claim and reflects the occupying BOM on exit', async () => {
+  const user = userEvent.setup()
+  const session = {
+    tokenType: 'Bearer',
+    expiresAt: '2027-11-27T18:00:00.000Z',
+    user: {
+      id: 1,
+      email: 'operator@example.com',
+      role: 'operator',
+      active: true,
+    },
+  }
+  localStorage.setItem(
+    AUTH_SESSION_STORAGE_KEY,
+    JSON.stringify({ ...session, token: 'operator-token' }),
+  )
+  const occupying = { id: 'BOM-GHJKMN', name: 'Saved by another Operator' }
+  let occupied = false
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const { pathname } = new URL(String(input))
+    if (pathname === '/auth/me') return Response.json(session)
+    if (pathname === '/production-orders/1042') {
+      return Response.json({
+        number: 1042,
+        name: 'Custom chapel veil',
+        storeReference: null,
+        currentImplementation: occupied ? occupying : null,
+      })
+    }
+    if (pathname === '/bills-of-materials' && init?.method === 'POST') {
+      occupied = true
+      return Response.json(
+        {
+          message: `Production Order already has ${occupying.name}.`,
+          conflictingImplementation: occupying,
+        },
+        { status: 409 },
+      )
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({
+      initialEntries: ['/app/production-orders/1042'],
+    }),
+  })
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  await user.click(
+    await screen.findByRole('button', { name: 'Create from scratch' }),
+  )
+  const name = screen.getByRole('textbox', { name: 'BOM Name' })
+  await user.clear(name)
+  await user.type(name, 'Independent draft')
+  await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(occupying.name)
+  expect(name).toHaveValue('Independent draft')
+  await user.click(
+    screen.getByRole('button', { name: 'Back to Production Order' }),
+  )
+  const discard = screen.getByRole('dialog', {
+    name: 'Discard unsaved changes?',
+  })
+  await user.click(
+    within(discard).getByRole('button', { name: 'Discard draft' }),
+  )
+  expect(
+    await screen.findByRole('link', { name: occupying.name }),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Create from scratch' }),
+  ).toBeNull()
 })

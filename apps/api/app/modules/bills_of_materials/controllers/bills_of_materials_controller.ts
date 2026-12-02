@@ -1,31 +1,26 @@
 import {
   BillOfMaterialsValidationError,
   BillOfMaterialsProductConflictError,
-  BillOfMaterialsTypificationConflictError,
-  BillOfMaterialsVariantConflictError,
   associateBillOfMaterialsTemplateProduct,
   createBillOfMaterials,
   getBillOfMaterials,
   listBillsOfMaterials,
-  searchProductVariantCandidates,
   BillOfMaterialsDeletedConflictError,
   BillOfMaterialsNotFoundError,
   BillOfMaterialsStaleConflictError,
   BillOfMaterialsUpdateValidationError,
   updateBillOfMaterials,
-  ApplyBillOfMaterialsTemplateValidationError,
   BillOfMaterialsTemplateNotFoundError,
   applyBillOfMaterialsTemplate,
-  ProductVariantCandidateTemplateUnavailableError,
   BillOfMaterialsDerivationOriginNotFoundError,
   deriveBillOfMaterialsTemplate,
   restoreBillOfMaterials,
   softDeleteBillOfMaterials,
 } from '#modules/bills_of_materials/services/index'
 import {
-  ImplementationDestinationTypificationConflictError,
-  ImplementationDestinationVariantConflictError,
-} from '#modules/bills_of_materials/services/implementation_destination/index'
+  ImplementationOrderConflictError,
+  ImplementationOrderUnavailableError,
+} from '#modules/bills_of_materials/services/implementation_order_slot'
 import {
   applyBillOfMaterialsTemplateRequestSchema,
   associateBillOfMaterialsTemplateProductRequestSchema,
@@ -33,7 +28,6 @@ import {
   deriveBillOfMaterialsTemplateRequestSchema,
   billOfMaterialsRestoreConflictResponseSchema,
   listBillsOfMaterialsQuerySchema,
-  searchProductVariantCandidatesQuerySchema,
   updateBillOfMaterialsRequestSchema,
 } from '@guardiola-foundry/shared-validation'
 import type { HttpContext } from '@adonisjs/core/http'
@@ -93,29 +87,6 @@ export default class BillsOfMaterialsController {
     return response.ok(result)
   }
 
-  async searchProductVariantCandidates({ request, response }: HttpContext) {
-    const query = searchProductVariantCandidatesQuerySchema.safeParse(request.qs())
-    if (!query.success) {
-      return response.unprocessableEntity({ message: 'Enter a Product Variant search.' })
-    }
-    try {
-      return response.ok(
-        await searchProductVariantCandidates(
-          query.data.search,
-          query.data.templateId,
-          query.data.productId
-        )
-      )
-    } catch (error) {
-      if (error instanceof ProductVariantCandidateTemplateUnavailableError) {
-        return response.unprocessableEntity({
-          message: 'Associate this BOM Template with a Product before selecting a Variant.',
-        })
-      }
-      throw error
-    }
-  }
-
   async store({ authenticatedSession, request, response }: HttpContext) {
     const payload = createBillOfMaterialsRequestSchema.safeParse(request.body())
     if (!payload.success) {
@@ -127,7 +98,10 @@ export default class BillsOfMaterialsController {
         await createBillOfMaterials(authenticatedSession.user.id, payload.data)
       )
     } catch (error) {
-      if (error instanceof BillOfMaterialsValidationError) {
+      if (
+        error instanceof BillOfMaterialsValidationError ||
+        error instanceof ImplementationOrderUnavailableError
+      ) {
         return response.unprocessableEntity({ errors: { [error.field]: [error.message] } })
       }
       if (error instanceof BillOfMaterialsProductConflictError) {
@@ -136,16 +110,9 @@ export default class BillsOfMaterialsController {
           conflictingTemplate: error.conflictingTemplate,
         })
       }
-      if (error instanceof BillOfMaterialsVariantConflictError) {
+      if (error instanceof ImplementationOrderConflictError) {
         return response.conflict({
           message: error.message,
-          conflictingImplementation: error.conflictingImplementation,
-        })
-      }
-      if (error instanceof BillOfMaterialsTypificationConflictError) {
-        return response.conflict({
-          message: error.message,
-          errors: { name: [error.message] },
           conflictingImplementation: error.conflictingImplementation,
         })
       }
@@ -171,19 +138,12 @@ export default class BillsOfMaterialsController {
       if (error instanceof BillOfMaterialsTemplateNotFoundError) {
         return response.notFound({ message: 'BOM Template not found.' })
       }
-      if (error instanceof ApplyBillOfMaterialsTemplateValidationError) {
+      if (error instanceof ImplementationOrderUnavailableError) {
         return response.unprocessableEntity({ errors: { [error.field]: [error.message] } })
       }
-      if (error instanceof ImplementationDestinationVariantConflictError) {
+      if (error instanceof ImplementationOrderConflictError) {
         return response.conflict({
           message: error.message,
-          conflictingImplementation: error.conflictingImplementation,
-        })
-      }
-      if (error instanceof ImplementationDestinationTypificationConflictError) {
-        return response.conflict({
-          message: error.message,
-          errors: { name: [error.message] },
           conflictingImplementation: error.conflictingImplementation,
         })
       }

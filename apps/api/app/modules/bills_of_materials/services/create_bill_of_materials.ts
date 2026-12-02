@@ -1,12 +1,7 @@
 import Material from '#models/material'
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
-import {
-  ImplementationDestinationTypificationConflictError,
-  ImplementationDestinationValidationError,
-  ImplementationDestinationVariantConflictError,
-  reserveManualImplementationDestination,
-} from '#modules/bills_of_materials/services/implementation_destination/index'
+import { claimImplementationOrder } from '#modules/bills_of_materials/services/implementation_order_slot'
 import PatternSet from '#modules/pattern_sets/models/pattern_set'
 import { loadBillOfMaterialsDetail } from '#modules/bills_of_materials/services/read_bills_of_materials'
 import { lockTemplateProductSlot } from '#modules/bills_of_materials/services/template_product_slot'
@@ -28,10 +23,12 @@ export async function createBillOfMaterials(
   payload: CreateBillOfMaterialsRequest
 ): Promise<BillOfMaterialsDetail> {
   return db.transaction(async (trx) => {
-    const relationship =
-      payload.kind === 'template'
-        ? await resolveTemplateRelationship(payload.productId, trx)
-        : await resolveImplementationRelationship(payload.productVariantId, payload.name, trx)
+    const productId =
+      payload.kind === 'template' ? await resolveTemplateProductId(payload.productId, trx) : null
+    const productionOrderId =
+      payload.kind === 'implementation'
+        ? await claimImplementationOrder(payload.productionOrderNumber, trx)
+        : null
 
     const materialPublicIds = payload.lines.flatMap((line) =>
       line.materialId === null ? [] : [line.materialId]
@@ -83,8 +80,8 @@ export async function createBillOfMaterials(
         name: payload.name,
         description: payload.description,
         createdByUserId,
-        productId: relationship.productId,
-        productVariantId: relationship.productVariantId,
+        productId,
+        productionOrderId,
       },
       { client: trx }
     )
@@ -119,11 +116,11 @@ export async function createBillOfMaterials(
   })
 }
 
-async function resolveTemplateRelationship(
+async function resolveTemplateProductId(
   productPublicId: string | null,
   trx: TransactionClientContract
 ) {
-  if (productPublicId === null) return { productId: null, productVariantId: null }
+  if (productPublicId === null) return null
 
   const productSlot = await lockTemplateProductSlot(productPublicId, trx)
   if (productSlot.status === 'unavailable') {
@@ -135,30 +132,7 @@ async function resolveTemplateRelationship(
   if (productSlot.status === 'occupied') {
     throw new BillOfMaterialsProductConflictError(productSlot.conflictingTemplate)
   }
-  return { productId: productSlot.product.id, productVariantId: null }
-}
-
-async function resolveImplementationRelationship(
-  productVariantPublicId: string,
-  name: string,
-  trx: TransactionClientContract
-) {
-  let destination
-  try {
-    destination = await reserveManualImplementationDestination(productVariantPublicId, name, trx)
-  } catch (error) {
-    if (error instanceof ImplementationDestinationValidationError) {
-      throw new BillOfMaterialsValidationError('productVariantId', error.message)
-    }
-    if (error instanceof ImplementationDestinationVariantConflictError) {
-      throw new BillOfMaterialsVariantConflictError(error.conflictingImplementation)
-    }
-    if (error instanceof ImplementationDestinationTypificationConflictError) {
-      throw new BillOfMaterialsTypificationConflictError(error.conflictingImplementation)
-    }
-    throw error
-  }
-  return { productId: null, productVariantId: destination.variant.id }
+  return productSlot.product.id
 }
 
 export class BillOfMaterialsValidationError extends Error {
@@ -175,20 +149,6 @@ export class BillOfMaterialsProductConflictError extends Error {
   constructor(readonly conflictingTemplate: { id: string; name: string }) {
     super(`Product is already associated with ${conflictingTemplate.name}.`)
     this.name = 'BillOfMaterialsProductConflictError'
-  }
-}
-
-export class BillOfMaterialsVariantConflictError extends Error {
-  constructor(readonly conflictingImplementation: { id: string; name: string }) {
-    super(`Product Variant already has ${conflictingImplementation.name}.`)
-    this.name = 'BillOfMaterialsVariantConflictError'
-  }
-}
-
-export class BillOfMaterialsTypificationConflictError extends Error {
-  constructor(readonly conflictingImplementation: { id: string; name: string }) {
-    super('Another BOM Implementation in this Product already uses this typification.')
-    this.name = 'BillOfMaterialsTypificationConflictError'
   }
 }
 

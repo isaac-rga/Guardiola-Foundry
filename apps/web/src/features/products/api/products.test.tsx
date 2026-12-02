@@ -5,7 +5,6 @@ import type {
   ListProductsResponse,
 } from '@guardiola-foundry/shared-types'
 
-import { useProductVariantCandidates } from '@/features/bills-of-materials/api/bills-of-materials'
 import {
   createQueryClientWrapper,
   createTestQueryClient,
@@ -83,7 +82,7 @@ describe('Product mutations', () => {
         detail: useProductDetail('token', 'P-JACKIE'),
         list: useProductList('token'),
       }),
-      { wrapper: createQueryClientWrapper() }
+      { wrapper: createQueryClientWrapper() },
     )
 
     await waitFor(() => {
@@ -119,7 +118,7 @@ describe('Product mutations', () => {
           includeDeleted: true,
         }),
       }),
-      { wrapper: createQueryClientWrapper() }
+      { wrapper: createQueryClientWrapper() },
     )
 
     await waitFor(() => {
@@ -350,69 +349,35 @@ describe('Product mutations', () => {
     expect(result.current.includingDeleted.data?.products).toHaveLength(1)
   })
 
-  it('owns Product cache synchronization and refreshes active Variant candidates', async () => {
-    const candidateRequests: string[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      candidateRequests.push(String(input))
-      return new Response(JSON.stringify({ items: [], hasMore: false }), {
-        headers: { 'Content-Type': 'application/json' },
-        status: 200,
-      })
-    })
-    vi.mocked(updateProduct).mockResolvedValue(updatedProductFixture())
-    vi.mocked(activateProduct).mockResolvedValue(updatedProductFixture())
+  it('refreshes Product Variants when the Product inactivates them together', async () => {
     vi.mocked(inactivateProduct).mockResolvedValue({
       ...updatedProductFixture(),
       productStatus: 'inactive',
     })
-    vi.mocked(deleteProduct).mockResolvedValue()
-    vi.mocked(restoreProduct).mockResolvedValue()
+    vi.mocked(activateProduct).mockResolvedValue(updatedProductFixture())
     vi.mocked(listProductVariants).mockResolvedValue({ variants: [] })
     const { result } = renderHook(
       () => ({
-        candidates: useProductVariantCandidates('token', 'jackie'),
         variants: useProductVariants('token', 'P-JACKIE', true, false),
         availability: useProductAvailability('token', 'P-JACKIE'),
-        update: useUpdateProduct('token', 'P-JACKIE'),
-        delete: useDeleteProduct('token', 'P-JACKIE'),
-        restore: useRestoreProduct('token', 'P-JACKIE'),
       }),
-      { wrapper: createQueryClientWrapper() }
+      { wrapper: createQueryClientWrapper() },
     )
+    await waitFor(() => expect(result.current.variants.isLoading).toBe(false))
+    expect(listProductVariants).toHaveBeenCalledTimes(1)
 
-    await waitFor(() => {
-      expect(result.current.candidates.isSuccess).toBe(true)
-      expect(listProductVariants).toHaveBeenCalledTimes(1)
-    })
-    expect(candidateRequests).toHaveLength(1)
-
-    await act(() =>
-      result.current.update.updateProduct({
-        name: 'Renamed Jackie',
-        shortDescription: null,
-        lifecycleStatus: 'approved',
-        productCategory: null,
-        collectionId: null,
-      })
-    )
-    await waitFor(() => expect(candidateRequests).toHaveLength(2))
-    await act(() => result.current.delete.deleteProduct())
-    await waitFor(() => expect(candidateRequests).toHaveLength(3))
-    await act(() => result.current.restore.restoreProduct())
-    await waitFor(() => expect(candidateRequests).toHaveLength(4))
     await act(() =>
       result.current.availability.changeAvailability({
         type: 'inactivate',
         inactivateVariants: true,
-      })
+      }),
     )
-    await waitFor(() => {
-      expect(candidateRequests).toHaveLength(5)
-      expect(listProductVariants).toHaveBeenCalledTimes(4)
-    })
-    await act(() => result.current.availability.changeAvailability({ type: 'activate' }))
-    await waitFor(() => expect(candidateRequests).toHaveLength(6))
-    expect(listProductVariants).toHaveBeenCalledTimes(4)
+    expect(listProductVariants).toHaveBeenCalledTimes(2)
+
+    await act(() =>
+      result.current.availability.changeAvailability({ type: 'activate' }),
+    )
+    expect(listProductVariants).toHaveBeenCalledTimes(2)
   })
 
   it('refreshes Product Variants after Product restoration can recover Base', async () => {
@@ -423,7 +388,7 @@ describe('Product mutations', () => {
         variants: useProductVariants('token', 'P-JACKIE', true, false),
         restore: useRestoreProduct('token', 'P-JACKIE'),
       }),
-      { wrapper: createQueryClientWrapper() }
+      { wrapper: createQueryClientWrapper() },
     )
 
     await waitFor(() => expect(listProductVariants).toHaveBeenCalledTimes(1))

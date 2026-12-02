@@ -7,12 +7,6 @@ import {
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
 import { generateBillOfMaterialsLineId } from '#modules/bills_of_materials/services/create_bill_of_materials'
-import {
-  assertImplementationDestinationEditable,
-  assertImplementationTypificationAvailableForRename,
-  ImplementationDestinationEditUnavailableError,
-  ImplementationDestinationTypificationConflictError,
-} from '#modules/bills_of_materials/services/implementation_destination/index'
 import { loadBillOfMaterialsDetail } from '#modules/bills_of_materials/services/read_bills_of_materials'
 import PatternSet from '#modules/pattern_sets/models/pattern_set'
 import db from '@adonisjs/lucid/services/db'
@@ -43,7 +37,6 @@ export async function updateBillOfMaterials(
     }
 
     await assertRelatedStructureIsEditable(billOfMaterials, trx)
-    await assertImplementationTypificationIsAvailable(billOfMaterials, payload.name, trx)
 
     const existingLines = await BillOfMaterialLine.query({ client: trx })
       .where('billOfMaterialsId', billOfMaterials.id)
@@ -174,34 +167,6 @@ async function assertRelatedStructureIsEditable(
         'Restore the assigned Product before editing this Bill of Materials.'
       )
     }
-  }
-
-  if (billOfMaterials.productVariantId !== null) {
-    try {
-      await assertImplementationDestinationEditable(billOfMaterials, trx)
-    } catch (error) {
-      if (!(error instanceof ImplementationDestinationEditUnavailableError)) throw error
-      throw new BillOfMaterialsUpdateValidationError(
-        'updatedAt',
-        'Restore the Product and Product Variant before editing this Bill of Materials.'
-      )
-    }
-  }
-}
-
-async function assertImplementationTypificationIsAvailable(
-  billOfMaterials: BillOfMaterial,
-  name: string,
-  trx: TransactionClientContract
-) {
-  try {
-    await assertImplementationTypificationAvailableForRename(billOfMaterials, name, trx)
-  } catch (error) {
-    if (!(error instanceof ImplementationDestinationTypificationConflictError)) throw error
-    throw new BillOfMaterialsUpdateValidationError(
-      'name',
-      'Another BOM Implementation in this Product already uses this typification.'
-    )
   }
 }
 
