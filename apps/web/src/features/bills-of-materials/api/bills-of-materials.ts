@@ -16,6 +16,10 @@ import type {
   UpdateBillOfMaterialsRequest,
 } from '@guardiola-foundry/shared-types'
 
+import {
+  productListQueryPrefix,
+  productVariantsQueryPrefix,
+} from '@/features/products/query-keys'
 import { useProductVariants } from '@/features/products/api/product-variants'
 import { useProductList } from '@/features/products/api/products'
 import { invalidateProductionOrderDetail } from '@/features/production-orders/api/queries'
@@ -211,14 +215,30 @@ export function useDeriveBillOfMaterialsTemplate(
   const mutation = useMutation({
     mutationFn: (payload: DeriveBillOfMaterialsTemplateRequest) =>
       deriveBillOfMaterialsTemplate(token, originId, payload),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: billsOfMaterialsQueryKey }),
+    onSuccess: async (_, { catalog }) => {
+      const invalidations = [
+        queryClient.invalidateQueries({ queryKey: billsOfMaterialsQueryKey }),
+      ]
+      if (catalog) {
+        invalidations.push(
+          queryClient.invalidateQueries({
+            queryKey:
+              catalog.kind === 'product'
+                ? productListQueryPrefix
+                : productVariantsQueryPrefix(catalog.productId),
+          }),
+        )
+      }
+      await Promise.all(invalidations)
+    },
   })
 
   return {
     deriveTemplate: mutation.mutateAsync,
     isSaving: mutation.isPending,
     saveError: mutation.error,
+    submittedCatalog: mutation.variables?.catalog,
+    clearSaveError: mutation.reset,
   }
 }
 

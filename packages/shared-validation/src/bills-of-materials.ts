@@ -19,6 +19,8 @@ import {
   type UpdateBillOfMaterialsRequest,
 } from '@guardiola-foundry/shared-types'
 import { z } from 'zod'
+import { createProductVariantRequestSchema } from './product-variants.js'
+import { productNameSchema } from './products.js'
 import { billOfMaterialsReferenceSchema } from './bill-of-materials-reference.js'
 import { productionOrderNumberSchema } from './production-orders.js'
 
@@ -341,11 +343,27 @@ export const applyBillOfMaterialsTemplateRequestSchema = z.object({
   productionOrderNumber: productionOrderNumberSchema,
 }) satisfies z.ZodType<ApplyBillOfMaterialsTemplateRequest>
 
-export const deriveBillOfMaterialsTemplateRequestSchema = z.object({
+export const saveImplementationToCatalogRequestSchema = z.object({
   name: billOfMaterialsNameSchema,
-  productId: z
-    .string()
-    .regex(/^P-[A-Z2-9]{6}$/)
-    .nullable()
-    .optional(),
-}) satisfies z.ZodType<DeriveBillOfMaterialsTemplateRequest>
+  catalog: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('product'), name: productNameSchema }),
+    createProductVariantRequestSchema.extend({
+      kind: z.literal('variant'),
+      productId:
+        associateBillOfMaterialsTemplateProductRequestSchema.shape.productId,
+    }),
+  ]),
+  productId: z.never().optional(),
+})
+
+export const deriveBillOfMaterialsTemplateRequestSchema = z.union([
+  z.object({
+    name: billOfMaterialsNameSchema,
+    productId:
+      associateBillOfMaterialsTemplateProductRequestSchema.shape.productId
+        .nullable()
+        .optional(),
+    catalog: z.never().optional(),
+  }),
+  saveImplementationToCatalogRequestSchema,
+]) satisfies z.ZodType<DeriveBillOfMaterialsTemplateRequest>

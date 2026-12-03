@@ -222,7 +222,12 @@ export interface ApplyBillOfMaterialsTemplateRequest {
   productionOrderNumber: number
 }
 
-export interface DeriveBillOfMaterialsTemplateRequest {
-  name: string
-  productId?: string | null
-}
+export type DeriveBillOfMaterialsTemplateRequest =
+  | { name: string; productId?: string | null; catalog?: never }
+  | {
+      name: string
+      productId?: never
+      catalog:
+        | { kind: 'product'; name: string }
+        | { kind: 'variant'; name: string; productId: string }
+    }

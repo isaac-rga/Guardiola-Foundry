@@ -1,6 +1,8 @@
 import type { ListProductsQuery } from '@guardiola-foundry/shared-types'
 import { z } from 'zod'
 
+export const productNameSchema = z.string().trim().min(1, 'Product name is required.')
+
 export const listProductsQuerySchema = z.object({
   search: z
     .string()

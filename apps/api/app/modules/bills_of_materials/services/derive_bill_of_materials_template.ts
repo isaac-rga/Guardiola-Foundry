@@ -1,3 +1,5 @@
+import { createVariantForActiveProduct } from '#modules/products/product_variants_service'
+import { createProductWithBaseVariant } from '#modules/products/products_service'
 import Product from '#models/product'
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
@@ -41,10 +43,10 @@ export async function deriveBillOfMaterialsTemplate(
       description: origin.description,
       lines: sourceLines,
     })
-    const sourceProductPublicId = await resolveSourceProductPublicId(origin, trx)
-    const productId = await resolveDestinationProductId(
-      payload.productId,
-      sourceProductPublicId,
+    const destination = await resolveOrCreateTemplateDestination(
+      origin,
+      createdByUserId,
+      payload,
       trx
     )
 
@@ -55,7 +57,7 @@ export async function deriveBillOfMaterialsTemplate(
         name: payload.name,
         description: snapshot.description,
         createdByUserId,
-        productId,
+        ...destination,
         productionOrderId: null,
         originBillOfMaterialsId: origin.id,
       },
@@ -76,6 +78,54 @@ export async function deriveBillOfMaterialsTemplate(
 
     return loadBillOfMaterialsDetail(template.publicId, trx)
   })
+}
+
+async function resolveOrCreateTemplateDestination(
+  origin: BillOfMaterial,
+  createdByUserId: number,
+  { catalog, productId }: DeriveBillOfMaterialsTemplateRequest,
+  trx: TransactionClientContract
+) {
+  if (!catalog) {
+    const sourceProductPublicId = await resolveSourceProductPublicId(origin, trx)
+    return { productId: await resolveDestinationProductId(productId, sourceProductPublicId, trx) }
+  }
+
+  if (origin.kind !== 'implementation') {
+    throw new BillOfMaterialsValidationError('catalog', 'Select a current Implementation.')
+  }
+  if (catalog.kind === 'product') {
+    // Two Implementations can propose the same new name before either Product exists.
+    await trx.rawQuery('select pg_advisory_xact_lock(hashtext(?), hashtext(lower(btrim(?))))', [
+      'catalog-product-name',
+      catalog.name,
+    ])
+    const existing = await Product.query({ client: trx })
+      .whereRaw('lower(btrim(name)) = lower(btrim(?))', [catalog.name])
+      .first()
+    if (existing) {
+      throw new BillOfMaterialsValidationError(
+        'catalog.name',
+        'A Product with this name already exists.'
+      )
+    }
+    const product = await createProductWithBaseVariant(createdByUserId, catalog, trx)
+    return { productId: product.id }
+  }
+  const variant = await createVariantForActiveProduct(catalog.productId, catalog, trx)
+  if (variant === 'duplicate-name') {
+    throw new BillOfMaterialsValidationError(
+      'catalog.name',
+      'A Variant with this name already exists for this Product.'
+    )
+  }
+  if (variant === 'product-not-found' || variant === 'product-unavailable') {
+    throw new BillOfMaterialsValidationError(
+      'catalog',
+      'Product Variants can only be added to an active Product.'
+    )
+  }
+  return { productVariantId: variant.id }
 }
 
 async function resolveSourceProductPublicId(

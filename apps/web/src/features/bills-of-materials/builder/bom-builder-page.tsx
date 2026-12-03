@@ -65,6 +65,7 @@ import {
 import { MaterialPicker } from './components/material-picker'
 import { PatternProposalDialog } from './components/pattern-proposal-dialog'
 import { PatternSetPicker } from './components/pattern-set-picker'
+import { SaveImplementationToCatalog } from '../components/save-implementation-to-catalog'
 import { TemplateProductScope } from '../components/template-product-scope'
 import { useBomBuilderPersistence } from './use-bom-builder-persistence'
 
@@ -318,7 +319,14 @@ export function BomBuilderPage({
         >
           {exitLabel}
         </Button>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {existing?.kind === 'implementation' && !existing.deletedAt ? (
+            <SaveImplementationToCatalog
+              originId={existing.id}
+              token={session.token}
+              disabled={isSaving || form.formState.isDirty}
+            />
+          ) : null}
           {onDeriveTemplate ? (
             <Button
               disabled={isSaving}

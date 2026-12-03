@@ -61,34 +61,41 @@ export async function createProductVariant(
   productPublicId: string,
   payload: CreateProductVariantRequest
 ): Promise<ProductVariantMutationResult> {
+  return db.transaction(async (trx) => {
+    const variant = await createVariantForActiveProduct(productPublicId, payload, trx)
+    return typeof variant === 'string' ? variant : serializeProductVariant(variant, productPublicId)
+  })
+}
+
+export async function createVariantForActiveProduct(
+  productPublicId: string,
+  payload: CreateProductVariantRequest,
+  trx: TransactionClientContract
+) {
   try {
-    return await db.transaction(async (trx) => {
-      const product = await lockProductIncludingDeleted(productPublicId, trx)
+    const product = await lockProductIncludingDeleted(productPublicId, trx)
 
-      if (!product) {
-        return 'product-not-found'
-      }
+    if (!product) {
+      return 'product-not-found'
+    }
 
-      if (!isAvailableProduct(product)) {
-        return 'product-unavailable'
-      }
+    if (!isAvailableProduct(product)) {
+      return 'product-unavailable'
+    }
 
-      if (await hasDuplicateName(product.id, payload.name, undefined, trx)) {
-        return 'duplicate-name'
-      }
+    if (await hasDuplicateName(product.id, payload.name, undefined, trx)) {
+      return 'duplicate-name'
+    }
 
-      const variant = await ProductVariant.create(
-        {
-          publicId: await generateProductVariantId(trx),
-          productId: product.id,
-          name: payload.name,
-          status: 'active',
-        },
-        { client: trx }
-      )
-
-      return serializeProductVariant(variant, product.publicId)
-    })
+    return await ProductVariant.create(
+      {
+        publicId: await generateProductVariantId(trx),
+        productId: product.id,
+        name: payload.name,
+        status: 'active',
+      },
+      { client: trx }
+    )
   } catch (error) {
     if (isProductVariantNameConflict(error)) {
       return 'duplicate-name'

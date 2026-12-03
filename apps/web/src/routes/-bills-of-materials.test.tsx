@@ -533,6 +533,138 @@ describe('Bills of Materials route', () => {
     expect(patternSetTrigger).toHaveTextContent('Choose Pattern Set')
   })
 
+  it.each(['Product', 'Variant'] as const)(
+    'saves an open Implementation as a %s and confirms the association',
+    async (choice) => {
+      const user = userEvent.setup()
+      const origin = {
+        ...billOfMaterialsDetailFixture(),
+        kind: 'implementation' as const,
+        product: null,
+        productionOrder: { number: 1042, name: 'Atelier order' },
+      }
+      const product = productFixture()
+      const rejectedName = choice === 'Product' ? 'Margot' : 'Base'
+      const owner = {
+        id: product.id,
+        name: product.name,
+        availability: 'available',
+      }
+      const payloads: unknown[] = []
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const path = new URL(String(input)).pathname
+        if (path === '/auth/me') return jsonResponse(sessionFixture())
+        if (path === '/products')
+          return jsonResponse({ products: [product], collections: [] })
+        if (path === '/bills-of-materials')
+          return jsonResponse(catalogResponse([origin]))
+        if (path === `/bills-of-materials/${origin.id}`)
+          return jsonResponse(origin)
+        if (
+          path === `/bills-of-materials/${origin.id}/templates` &&
+          init?.method === 'POST'
+        ) {
+          const payload = JSON.parse(String(init.body))
+          if (payload.catalog.name === rejectedName) {
+            return jsonResponse(
+              {
+                errors: {
+                  'catalog.name': [
+                    choice === 'Product'
+                      ? 'A Product with this name already exists.'
+                      : 'A Variant with this name already exists for this Product.',
+                  ],
+                },
+              },
+              { status: 422 },
+            )
+          }
+          payloads.push(payload)
+          return jsonResponse(
+            {
+              ...origin,
+              id: 'BOM-COPY24',
+              kind: 'template',
+              name: 'Reusable train',
+              productionOrder: null,
+              product:
+                choice === 'Product' ? { ...owner, name: 'Chapel' } : null,
+              productVariant:
+                choice === 'Variant'
+                  ? {
+                      id: 'PV-CHAPEL',
+                      name: 'Chapel',
+                      availability: 'available',
+                      product: owner,
+                    }
+                  : null,
+            },
+            { status: 201 },
+          )
+        }
+        throw new Error(`Unexpected request: ${path}`)
+      })
+      seedStoredSession()
+      renderBillsOfMaterialsRoute()
+      await user.click(
+        await screen.findByRole('button', {
+          name: `Actions for ${origin.name}`,
+        }),
+      )
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Edit Bill of Materials' }),
+      )
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Save as product or variant',
+        }),
+      )
+      if (choice === 'Variant') {
+        await user.click(screen.getByRole('radio', { name: 'Variant' }))
+        await user.click(
+          screen.getByRole('combobox', { name: 'Existing Product' }),
+        )
+        await user.click(await screen.findByRole('option', { name: /Jackie/ }))
+      }
+      await user.type(
+        screen.getByRole('textbox', { name: `${choice} name` }),
+        rejectedName,
+      )
+      await user.type(
+        screen.getByRole('textbox', { name: 'Template name' }),
+        'Reusable train',
+      )
+      await user.click(screen.getByRole('button', { name: 'Save to catalog' }))
+      const notice = await screen.findByRole('alert')
+      expect(notice).toHaveTextContent(
+        choice === 'Product' ? '“Margot” already exists' : '“Base” already exists for this product',
+      )
+      expect(notice).toHaveTextContent(
+        `Enter a different ${choice.toLowerCase()} name to save to the catalog.`,
+      )
+      expect(screen.getByRole('textbox', { name: 'Template name' })).toHaveValue('Reusable train')
+      const catalogName = screen.getByRole('textbox', { name: `${choice} name` })
+      await user.clear(catalogName)
+      expect(notice).not.toBeInTheDocument()
+      await user.type(catalogName, 'Chapel')
+      await user.click(screen.getByRole('button', { name: 'Save to catalog' }))
+      expect(
+        await screen.findByText(
+          `Reusable train saved to ${choice === 'Product' ? 'Product Chapel' : 'Variant Chapel of Jackie'}.`,
+        ),
+      ).toBeInTheDocument()
+      expect(payloads).toEqual([
+        {
+          name: 'Reusable train',
+          catalog:
+            choice === 'Product'
+              ? { kind: 'product', name: 'Chapel' }
+              : { kind: 'variant', name: 'Chapel', productId: product.id },
+        },
+      ])
+    },
+  )
+
   const entryPoints = ['catalog', 'open Implementation']
   it.each(entryPoints)('derives a Template via the %s', async (entryPoint) => {
     const user = userEvent.setup()

@@ -4,10 +4,10 @@
 
 **Blocked by:** 03 — Associate BOM Templates with Product Variants; 05 — Derive a standalone Template from an Implementation.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] From an Implementation, **Product** creates a Product and its usual initial `Base` Variant. The derived Template belongs directly to the Product.
-- [ ] **Variant** lets the Operator select an eligible existing Product and name a new Variant. The derived Template belongs directly to that new Variant.
-- [ ] The derived Template has its own name and records the source Implementation as BOM Origin. Incomplete lines can be carried over and the new Template can evolve independently.
-- [ ] Existing Product and Variant creation rules apply. A failure leaves no partial Product, Variant, Template, or association from the action.
-- [ ] Authenticated API tests cover both destinations, `Base` creation, incomplete requirements, lineage, and rollback. A focused web test covers the two choices and confirms the resulting catalog association.
+- [x] From an Implementation, **Product** creates a Product and its usual initial `Base` Variant. The derived Template belongs directly to the Product.
+- [x] **Variant** lets the Operator select an eligible existing Product and name a new Variant. The derived Template belongs directly to that new Variant.
+- [x] The derived Template has its own name and records the source Implementation as BOM Origin. Incomplete lines can be carried over and the new Template can evolve independently.
+- [x] Existing Product and Variant creation rules apply. A failure leaves no partial Product, Variant, Template, or association from the action.
+- [x] Authenticated API tests cover both destinations, `Base` creation, incomplete requirements, lineage, and rollback. A focused web test covers the two choices and confirms the resulting catalog association.

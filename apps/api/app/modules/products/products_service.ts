@@ -6,6 +6,7 @@ import { createInitialProductVariant } from '#modules/products/product_variants_
 import { lockProductIncludingDeleted } from '#modules/products/lock_product'
 import type { MultipartFile } from '@adonisjs/core/bodyparser'
 import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type {
   CreateProductRequest,
   DeletedProductDetail,
@@ -66,25 +67,34 @@ export async function createProduct(
   }
 
   return db.transaction(async (trx) => {
-    const product = await Product.create(
-      {
-        publicId: await generateProductId(),
-        name: payload.name,
-        lifecycleStatus: payload.lifecycleStatus ?? DEFAULT_LIFECYCLE_STATUS,
-        productStatus: DEFAULT_PRODUCT_STATUS,
-        productCategory: null,
-        shortDescription: null,
-        collectionId,
-        createdByUserId,
-      },
-      { client: trx }
-    )
-
-    await createInitialProductVariant(product.id, trx)
+    const product = await createProductWithBaseVariant(createdByUserId, payload, trx)
     await preloadProductRelations(product)
 
     return serializeProductSummary(product)
   })
+}
+
+export async function createProductWithBaseVariant(
+  createdByUserId: number,
+  payload: CreateProductRequest,
+  trx: TransactionClientContract
+) {
+  const product = await Product.create(
+    {
+      publicId: await generateProductId(trx),
+      name: payload.name,
+      lifecycleStatus: payload.lifecycleStatus ?? DEFAULT_LIFECYCLE_STATUS,
+      productStatus: DEFAULT_PRODUCT_STATUS,
+      productCategory: null,
+      shortDescription: null,
+      collectionId: payload.collectionId ?? null,
+      createdByUserId,
+    },
+    { client: trx }
+  )
+
+  await createInitialProductVariant(product.id, trx)
+  return product
 }
 
 export async function getProduct(productId: string): Promise<GetProductResponse | 'not-found'> {
@@ -299,10 +309,13 @@ function serializeCollection(collection: Collection) {
   }
 }
 
-async function generateProductId() {
+async function generateProductId(trx: TransactionClientContract) {
   while (true) {
     const candidate = `P-${randomProductToken()}`
-    const existingProduct = await Product.queryWithDeleted().where('publicId', candidate).first()
+    const existingProduct = await Product.queryWithDeleted()
+      .useTransaction(trx)
+      .where('publicId', candidate)
+      .first()
 
     if (!existingProduct) {
       return candidate

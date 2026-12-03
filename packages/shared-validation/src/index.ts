@@ -18,6 +18,7 @@ import type {
   UpdateProductRequest,
 } from '@guardiola-foundry/shared-types'
 import { z } from 'zod'
+import { productNameSchema } from './products.js'
 
 export * from './materials.js'
 export * from './bills-of-materials.js'
@@ -128,7 +129,7 @@ export const getProductResponseSchema = z.discriminatedUnion('state', [
 ]) satisfies z.ZodType<GetProductResponse>
 
 export const createProductRequestSchema = z.object({
-  name: z.string().trim().min(1, 'Product name is required.'),
+  name: productNameSchema,
   lifecycleStatus: productLifecycleStatusSchema.optional(),
   collectionId: z.number().int().positive().nullable().optional(),
 }) satisfies z.ZodType<CreateProductRequest>
