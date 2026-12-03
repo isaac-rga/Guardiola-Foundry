@@ -2,12 +2,8 @@ import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
 import Material from '#models/material'
 import {
-  MATERIAL_IMPORT_FIXTURE,
-  MATERIAL_SOURCE_IMPORT_FIXTURE,
-} from '#database/fixtures/materials_import_fixture'
-import { importMaterialsFromRows } from '#modules/materials/materials_importer'
-import {
   authenticateAs,
+  seedBomMaterials,
   createProduct,
   createProductionOrder,
   createPatternSet,
@@ -23,7 +19,7 @@ test.group('Bills of Materials', (group) => {
     assert,
     client,
   }) => {
-    await importMaterialsFromRows(MATERIAL_SOURCE_IMPORT_FIXTURE, MATERIAL_IMPORT_FIXTURE)
+    await seedBomMaterials()
     const session = await authenticateAs(client, 'admin')
     const productId = await createProduct(client, session.token, 'Jackie')
     const orderNumber = await createProductionOrder(client, session.token, 'Showroom Jackie')

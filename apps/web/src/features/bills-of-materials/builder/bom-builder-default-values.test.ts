@@ -128,7 +128,7 @@ describe('Bill of Materials Builder default values', () => {
 
     expect(resolveBomBuilderDefaultValues({ context })).toMatchObject({
       kind: 'template',
-      name: 'Celeste Gown Template — copy',
+      name: 'New Template',
       description: 'Construction reference',
       productId: 'P-ABC234',
       lines: [

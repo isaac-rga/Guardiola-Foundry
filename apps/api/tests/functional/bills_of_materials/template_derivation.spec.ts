@@ -1,9 +1,9 @@
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import {
   authenticateAs,
+  seedBomMaterials,
   createTemplate,
   createProductionOrder,
-  createImplementation,
 } from '#tests/functional/bills_of_materials/support/bom_test_support'
 import testUtils from '@adonisjs/core/services/test_utils'
 import db from '@adonisjs/lucid/services/db'
@@ -233,27 +233,110 @@ test.group('Bills of Materials', (group) => {
     assert.equal(withRestoredOrigin.body().lines[0].constructionPiece, 'Original skirt')
   })
 
-  test('derives an unassociated Template from an order-owned Implementation', async ({
+  test('copies complete and pending Implementation lines into an independent standalone Template', async ({
+    assert,
     client,
   }) => {
-    const session = await authenticateAs(client, 'operator')
-    const orderNumber = await createProductionOrder(client, session.token, 'Custom Model')
-    const implementation = await createImplementation(
-      client,
-      session.token,
-      orderNumber,
-      'Order construction'
-    )
-    const derived = await client
-      .post(`/bills-of-materials/${implementation.id}/templates`)
-      .bearerToken(session.token)
-      .json({ name: 'Reusable construction' })
+    await seedBomMaterials()
+    const { token } = await authenticateAs(client, 'operator')
+    const productionOrderNumber = await createProductionOrder(client, token, 'Custom Model')
+    const pendingLine = {
+      constructionPiece: 'Lining',
+      materialId: null,
+      materialQuantity: null,
+      lineNote: 'Awaiting fitting',
+    }
+    const completeLine = {
+      constructionPiece: 'Outer skirt',
+      materialId: 'M-0001',
+      materialQuantity: 3.125,
+      lineNote: 'Cut on grain',
+    }
+    const source = await client
+      .post('/bills-of-materials')
+      .bearerToken(token)
+      .json({
+        kind: 'implementation',
+        productionOrderNumber,
+        name: 'Order construction',
+        description: 'Chapel train',
+        lines: [{ ...completeLine, verified: true }, pendingLine],
+      })
+    source.assertStatus(201)
+    const sourcePath = `/bills-of-materials/${source.body().id}`
+    const [skirt, lining] = source.body().lines
 
+    const derived = await client
+      .post(`${sourcePath}/templates`)
+      .bearerToken(token)
+      .json({ name: 'Reusable construction' })
     derived.assertStatus(201)
     derived.assertBodyContains({
+      kind: 'template',
+      name: 'Reusable construction',
+      description: 'Chapel train',
       product: null,
+      productVariant: null,
       productionOrder: null,
-      origin: { id: implementation.id, kind: 'implementation', availability: 'available' },
+      origin: { id: source.body().id, kind: 'implementation', availability: 'available' },
+      lines: [
+        {
+          ...completeLine,
+          order: 0,
+          completeness: 'complete',
+          verification: { status: 'unverified' },
+        },
+        { ...pendingLine, order: 1, completeness: 'incomplete' },
+      ],
     })
+    assert.notEqual(derived.body().id, source.body().id)
+    const [copiedSkirt, copiedLining] = derived.body().lines
+    assert.notInclude([skirt.id, lining.id], copiedSkirt.id)
+    assert.notInclude([skirt.id, lining.id], copiedLining.id)
+
+    const templatePath = `/bills-of-materials/${derived.body().id}`
+    const editTemplate = await client
+      .put(templatePath)
+      .bearerToken(token)
+      .json({
+        updatedAt: derived.body().updatedAt,
+        name: 'Reusable construction',
+        description: 'Chapel train',
+        lines: [{ ...pendingLine, id: copiedLining.id, lineNote: 'Template fitting' }],
+      })
+    editTemplate.assertStatus(200)
+    const original = await client.get(sourcePath).bearerToken(token)
+    original.assertStatus(200)
+    original.assertBodyContains({
+      lines: [
+        { id: skirt.id, ...completeLine, verification: { status: 'verified' } },
+        { id: lining.id, ...pendingLine },
+      ],
+    })
+
+    const editSource = await client.put(sourcePath).bearerToken(token).json({
+      updatedAt: original.body().updatedAt,
+      name: 'Order construction revised',
+      description: null,
+      lines: [],
+    })
+    editSource.assertStatus(200)
+    const deleted = await client.delete(sourcePath).bearerToken(token)
+    deleted.assertStatus(204)
+
+    const retained = await client.get(templatePath).bearerToken(token)
+    retained.assertStatus(200)
+    retained.assertBodyContains({
+      name: 'Reusable construction',
+      description: 'Chapel train',
+      origin: {
+        id: source.body().id,
+        name: 'Order construction revised',
+        kind: 'implementation',
+        availability: 'unavailable',
+      },
+      lines: [{ id: copiedLining.id, ...pendingLine, lineNote: 'Template fitting' }],
+    })
+    assert.lengthOf(retained.body().lines, 1)
   })
 })

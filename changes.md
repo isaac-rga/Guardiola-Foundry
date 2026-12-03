@@ -1,18 +1,16 @@
-# Prepare a Production Order’s BOM Implementation from a Template
+# Derive a standalone BOM Template from an open BOM Implementation
 
-An Operator can use a BOM Template to prepare Material Requirements for one sold piece. The Operator can edit the copy before the first save. Saving creates the Production Order’s current BOM Implementation and keeps the Template available for reuse. [Issue 04](.scratch/production-orders/issues/04-prepare-an-implementation-from-a-bom-template.md) · [Domain glossary](GLOSSARY.md)
+An Operator can select **Derive Template** while viewing a Production Order’s current BOM Implementation. The Operator can save its construction under a separate name for use on future orders. Issue 05 adds an entry point to the existing derivation flow. The API already supported this copy operation. [Issue 05](.scratch/production-orders/issues/05-derive-a-standalone-template-from-an-implementation.md) · [Domain glossary](GLOSSARY.md)
 
-## Choose a Template and adjust the copy
+## Open the Implementation and name the Template
 
-Open a Production Order with a free Implementation slot and select **From template**. Search by Template name, Product, or Product Variant. Each result shows its association or the label **Standalone**. The picker includes only non-deleted Templates. [Production Order detail](apps/web/src/features/production-orders/production-order-detail-page.tsx) · [Template picker](apps/web/src/features/bills-of-materials/components/template-picker.tsx)
+Open the saved Implementation and select **Derive Template**. The builder shows this action only for an Implementation that is current. The button uses the same navigation as the BOM catalog action and passes the source BOM ID to the derivation builder. [Existing BOM builder](apps/web/src/features/bills-of-materials/builder/existing-bom-builder.tsx) · [BOM workflow](apps/web/src/features/bills-of-materials/bills-of-materials-workflow.tsx)
 
-The builder loads the selected Template’s lines in order. It suggests an editable BOM Name from the order number and name, for example `00042 / Custom Jackie`. The Operator can add or remove lines, select a different Material, or change a quantity. The order page holds the selected Template snapshot so a background refresh preserves the draft. [Builder defaults](apps/web/src/features/bills-of-materials/builder/bom-builder-default-values.ts) · [BOM builder](apps/web/src/features/bills-of-materials/builder/bom-builder-page.tsx)
+The builder identifies the BOM Origin and suggests `New Template` as the BOM Name. Enter a BOM Name, leave the Product empty, and select **Save BOM**. The builder copies the saved construction. To change a copied line, edit the Template after saving it. If the save fails, the builder keeps the name and draft available for another attempt. [BOM builder](apps/web/src/features/bills-of-materials/builder/bom-builder-page.tsx) · [Save logic](apps/web/src/features/bills-of-materials/builder/use-bom-builder-persistence.ts)
 
-## Save the Implementation and its BOM Origin
+## Keep the copy independent and retain its BOM Origin
 
-The builder sends the order number, name, and edited lines to `POST /bills-of-materials/{templateId}/implementations`. A copied line carries its source line ID for validation. A new line carries `null`. The submitted list sets the final line order. Existing API callers can omit `lines` to copy all current Template lines. [Request schema](packages/shared-validation/src/bills-of-materials.ts) · [Builder save logic](apps/web/src/features/bills-of-materials/builder/use-bom-builder-persistence.ts)
-
-In one transaction, the API checks the Template, claims the order slot, and validates the requested lines against the source and catalog records. It writes the Implementation with the Template as its immediate BOM Origin. Each saved line gets a new ID and starts Unverified. Later edits affect only the record that the Operator edits. A failed save rolls back the transaction. The builder shows the error and keeps the edited values. [Application service](apps/api/app/modules/bills_of_materials/services/apply_bill_of_materials_template.ts) · [Shared line planning](apps/api/app/modules/bills_of_materials/services/plan_requested_bill_of_materials_lines.ts)
+`POST /bills-of-materials/{implementationId}/templates` creates a standalone Template when the request has no Product association. The Template has its own ID and belongs to no Production Order, Product, or Product Variant. Each copied BOM Line gets a new ID and starts Unverified. The copy keeps the line order and pending Material Requirements. Later edits affect only the BOM that the Operator edits. If the source Implementation is soft-deleted, the Template keeps its immediate BOM Origin and reports the source as unavailable. [Derivation service](apps/api/app/modules/bills_of_materials/services/derive_bill_of_materials_template.ts)
 
 ## Architecture Views
 
@@ -21,71 +19,43 @@ In one transaction, the API checks the Template, claims the order slot, and vali
 ```mermaid
 flowchart LR
   subgraph Web[React web client]
-    Order[Production Order detail] -->|Opens| Picker[Template picker]
-    Picker -->|Returns selected snapshot| Order
-    Order -->|Supplies order and snapshot| Builder[BOM builder]
+    Editor[Open Implementation] -->|Derive Template| Draft[Template derivation builder]
+    Catalog[BOM catalog] -->|Derive Template| Draft
   end
-  Picker -->|Search and load detail| API[BOM API]
-  Builder -->|Submit edited copy| API
+  Draft -->|Save named copy| API[BOM API]
 ```
 
-### C4 Level 3 — BOM API
-
-```mermaid
-flowchart LR
-  subgraph API[AdonisJS API]
-    Controller[BOM controller] -->|Validated request| Apply[Template application service]
-    Apply -->|Claim order| Slot[Order slot service]
-    Apply -->|Validate draft| Plan[Line planner]
-    Apply -->|Build independent lines| Copy[Copy snapshot function]
-  end
-  Apply -->|Save Implementation and lines together| DB[(PostgreSQL)]
-```
-
-### C4 Dynamic — First save from a Template
+### C4 Dynamic — Save a standalone Template
 
 ```mermaid
 sequenceDiagram
   actor Operator
   box Frontend
-    participant Builder as BOM builder
+    participant Editor as Open Implementation
+    participant Draft as Template derivation builder
   end
   box Backend
-    participant API as BOM controller
-    participant Apply as Template application service
+    participant API as BOM API
+    participant Service as Derivation service
     participant DB as PostgreSQL
   end
-  Operator->>Builder: Adjust Material Requirements and save
-  Builder->>API: Submit edited lines for this order and Template
-  API->>Apply: Apply Template
-  Apply->>DB: Lock source and check order slot in transaction
-  alt Source, slot, and draft are valid
-    Apply->>DB: Write Implementation, BOM Origin, and lines, then commit
-    Apply-->>API: Saved Implementation
-    API-->>Builder: Created
-    Builder-->>Operator: Return to order with current Implementation
-  else Source unavailable, slot occupied, or draft invalid
-    Apply->>DB: Roll back transaction
-    Apply-->>API: Save failed
-    API-->>Builder: Error response
-    Builder-->>Operator: Show error and keep draft open
-  end
+  Operator->>Editor: Select Derive Template
+  Editor->>Draft: Open with source BOM ID through the route
+  Operator->>Draft: Enter a name and save with no Product
+  Draft->>API: Submit source ID and Template name
+  API->>Service: Derive standalone Template
+  Service->>DB: Save Template with BOM Origin and copied lines
+  API-->>Draft: Return saved Template
 ```
 
 ## Focused Coverage
 
-- The authenticated API tests apply an edited copy with an incomplete line. They check line order, fresh IDs, Unverified state, and BOM Origin. They also check independent edits, rollback after a line write fails, and two concurrent saves for one order. [Template application tests](apps/api/tests/functional/bills_of_materials/template_application.spec.ts)
-- The web test selects a standalone Template and changes its quantity from `3.125` to `4.25`. It checks that the edit survives an occupied slot, a deleted Template, and a stale source line. The Operator replaces the stale line and saves successfully once the source and slot are available. [BOM route test](apps/web/src/routes/-bills-of-materials.test.tsx)
+- The authenticated API test copies a verified outer skirt and a lining with no Material or Material Quantity. It checks that the copied skirt starts Unverified and the lining stays incomplete. It then edits the Template, reads the source, edits and soft-deletes the source, and reads the Template again to check its lines and BOM Origin. [Derivation test](apps/api/tests/functional/bills_of_materials/template_derivation.spec.ts)
+- The web route test opens the same flow from the catalog and from an open Implementation. At each entry point it changes the suggested name, retries a failed save, checks the standalone request, and finds the saved Template in the catalog. [BOM route test](apps/web/src/routes/-bills-of-materials.test.tsx)
 
 ## Focused Verification
 
-| Implementation check | Result |
-| --- | --- |
-| Authenticated API tests | 13 passed |
-| Web tests for BOM routes, Production Order routes, and builder defaults | 54 passed |
-| TypeScript checks for API, web, shared types, and shared validation | Passed |
-| Scoped ESLint, Oxlint, and `git diff --check` | Passed |
-
-The independent Standards and Spec reviewers closed all findings. The full `pnpm quality` gate remains for the human or CI. [Repository guidelines](AGENTS.md)
-
-`node ace.js migration:status` reported 31 completed migrations in the local development database. The latest was in batch 26. Issue 04 uses the existing schema.
+- BOM web route tests — 46 passed.
+- Authenticated API tests for Template derivation, Template application, and Production Order ownership — 12 passed.
+- Web TypeScript build check, scoped web Oxlint, scoped API ESLint, and `git diff --check` — passed.
+- Independent standards and specification reviews — both passed with zero open findings. The full `pnpm quality` gate remains for CI or a human run.

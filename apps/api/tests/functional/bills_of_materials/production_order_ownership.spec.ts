@@ -1,13 +1,9 @@
-import {
-  MATERIAL_IMPORT_FIXTURE,
-  MATERIAL_SOURCE_IMPORT_FIXTURE,
-} from '#database/fixtures/materials_import_fixture'
-import { importMaterialsFromRows } from '#modules/materials/materials_importer'
 import testUtils from '@adonisjs/core/services/test_utils'
 import type { ApiClient } from '@japa/api-client'
 import { test } from '@japa/runner'
 import {
   authenticateAs,
+  seedBomMaterials,
   createProductionOrder,
   createTemplate,
 } from '#tests/functional/bills_of_materials/support/bom_test_support'
@@ -118,7 +114,7 @@ test.group('BOM Implementation ownership by Production Orders', (group) => {
     catalog.assertBodyContains({ billsOfMaterials: [{ id, productionOrder: { number: order } }] })
 
     // The fixture defines a Material and its source without inventory for the order.
-    await importMaterialsFromRows(MATERIAL_SOURCE_IMPORT_FIXTURE, MATERIAL_IMPORT_FIXTURE)
+    await seedBomMaterials()
     const completed = await client
       .put(path)
       .bearerToken(token)

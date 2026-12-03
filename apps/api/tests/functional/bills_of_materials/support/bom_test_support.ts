@@ -1,5 +1,14 @@
+import {
+  MATERIAL_IMPORT_FIXTURE,
+  MATERIAL_SOURCE_IMPORT_FIXTURE,
+} from '#database/fixtures/materials_import_fixture'
+import { importMaterialsFromRows } from '#modules/materials/materials_importer'
 import User from '#models/user'
 import type { ApiClient } from '@japa/api-client'
+
+export function seedBomMaterials() {
+  return importMaterialsFromRows(MATERIAL_SOURCE_IMPORT_FIXTURE, MATERIAL_IMPORT_FIXTURE)
+}
 
 export async function authenticateAs(client: any, role: 'admin' | 'operator') {
   const user = await User.updateOrCreate(

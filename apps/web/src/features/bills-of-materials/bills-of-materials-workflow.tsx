@@ -42,6 +42,7 @@ export function BillsOfMaterialsWorkflow({
       return (
         <ExistingBomBuilder
           billOfMaterialsId={billOfMaterialsId}
+          onDeriveTemplate={() => onOpenDerivationBuilder(billOfMaterialsId)}
           onExit={onExitBuilder}
         />
       )

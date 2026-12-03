@@ -533,7 +533,8 @@ describe('Bills of Materials route', () => {
     expect(patternSetTrigger).toHaveTextContent('Choose Pattern Set')
   })
 
-  it('derives a Template from an order-owned Implementation and retains the draft on save failure', async () => {
+  const entryPoints = ['catalog', 'open Implementation']
+  it.each(entryPoints)('derives a Template via the %s', async (entryPoint) => {
     const user = userEvent.setup()
     const origin = {
       ...billOfMaterialsDetailFixture(),
@@ -596,10 +597,21 @@ describe('Bills of Materials route', () => {
     await user.click(
       screen.getByRole('button', { name: `Actions for ${origin.name}` }),
     )
-    await user.click(screen.getByRole('menuitem', { name: 'Derive Template' }))
+    if (entryPoint === 'catalog') {
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Derive Template' }),
+      )
+    } else {
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Edit Bill of Materials' }),
+      )
+      await user.click(
+        await screen.findByRole('button', { name: 'Derive Template' }),
+      )
+    }
 
     const name = await screen.findByRole('textbox', { name: 'BOM Name' })
-    expect(name).toHaveValue(`${origin.name} — copy`)
+    expect(name).toHaveValue('New Template')
     expect(screen.getByLabelText('Description')).toBeDisabled()
     expect(screen.getByLabelText('Construction Piece')).toBeDisabled()
     expect(

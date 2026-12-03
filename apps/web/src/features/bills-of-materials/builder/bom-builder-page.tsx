@@ -94,6 +94,7 @@ export function BomBuilderPage({
   existing,
   exitLabel = 'Back to catalog',
   onCancel,
+  onDeriveTemplate,
   onReload,
   onSaved,
 }: {
@@ -101,6 +102,7 @@ export function BomBuilderPage({
   existing?: BillOfMaterialsDetail
   exitLabel?: string
   onCancel: () => void
+  onDeriveTemplate?: () => void
   onReload?: () => void
   onSaved: () => void
 }) {
@@ -316,14 +318,26 @@ export function BomBuilderPage({
         >
           {exitLabel}
         </Button>
-        <Button
-          type="submit"
-          form="create-bom"
-          disabled={isSaving || isReadOnly}
-        >
-          <SaveIcon />{' '}
-          {isReadOnly ? 'Read only' : isSaving ? 'Saving...' : 'Save BOM'}
-        </Button>
+        <div className="flex items-center gap-2">
+          {onDeriveTemplate ? (
+            <Button
+              disabled={isSaving}
+              onClick={onDeriveTemplate}
+              type="button"
+              variant="outline"
+            >
+              Derive Template
+            </Button>
+          ) : null}
+          <Button
+            type="submit"
+            form="create-bom"
+            disabled={isSaving || isReadOnly}
+          >
+            <SaveIcon />{' '}
+            {isReadOnly ? 'Read only' : isSaving ? 'Saving...' : 'Save BOM'}
+          </Button>
+        </div>
       </div>
       {isReadOnly ? (
         <p

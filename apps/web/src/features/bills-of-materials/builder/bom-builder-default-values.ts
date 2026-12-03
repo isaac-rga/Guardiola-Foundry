@@ -63,7 +63,7 @@ export function resolveBomBuilderDefaultValues({
 
     return {
       kind: 'template',
-      name: `${context.sourceBillOfMaterials.name} — copy`,
+      name: 'New Template',
       description: context.sourceBillOfMaterials.description,
       productId: context.sourceBillOfMaterials.product?.id ?? null,
       lines: context.sourceBillOfMaterials.lines.map((line) =>

@@ -5,9 +5,11 @@ import { BomBuilderPage } from './bom-builder-page'
 
 export function ExistingBomBuilder({
   billOfMaterialsId,
+  onDeriveTemplate,
   onExit,
 }: {
   billOfMaterialsId: string
+  onDeriveTemplate: () => void
   onExit: () => void
 }) {
   const { session } = useAppShell()
@@ -52,6 +54,11 @@ export function ExistingBomBuilder({
       context={context}
       existing={billOfMaterials}
       onCancel={onExit}
+      onDeriveTemplate={
+        billOfMaterials.kind === 'implementation' && !billOfMaterials.deletedAt
+          ? onDeriveTemplate
+          : undefined
+      }
       onReload={() => void billOfMaterialsQuery.refetch()}
       onSaved={() => {}}
     />
