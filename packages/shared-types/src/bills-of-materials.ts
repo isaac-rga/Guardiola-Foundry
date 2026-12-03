@@ -217,6 +217,7 @@ export type AssociateBillOfMaterialsTemplateRequest =
   | AssociateBillOfMaterialsTemplateProductVariantRequest
 
 export interface ApplyBillOfMaterialsTemplateRequest {
+  lines?: UpdateBillOfMaterialsLineRequest[]
   name: string
   productionOrderNumber: number
 }

@@ -107,11 +107,13 @@ export function BomBuilderPage({
   const { session } = useAppShell()
   const derivationSource =
     context.kind === 'template' ? context.sourceBillOfMaterials : undefined
-  const copySource = derivationSource
+  const copySource = context.sourceBillOfMaterials
+  const applicationSource =
+    context.kind === 'implementation' ? copySource : undefined
   const initialBillOfMaterials = existing ?? copySource
   const isReadOnly =
     existing?.readOnlyReason !== null && existing?.readOnlyReason !== undefined
-  const capabilities = resolveBuilderCapabilities(copySource, isReadOnly)
+  const capabilities = resolveBuilderCapabilities(derivationSource, isReadOnly)
   const form = useForm<
     BomBuilderFormValues,
     unknown,
@@ -204,6 +206,7 @@ export function BomBuilderPage({
   const draggedIndex = useRef<number | null>(null)
   const { blocker, discardDraft, isSaving, saveError, submit } =
     useBomBuilderPersistence({
+      applicationSource,
       derivationOriginId: derivationSource?.id,
       existing,
       fields,
@@ -451,7 +454,11 @@ export function BomBuilderPage({
                     <FormControl>
                       <Textarea
                         {...field}
-                        disabled={isSaving || !capabilities.canEditDescription}
+                        disabled={
+                          isSaving ||
+                          Boolean(applicationSource) ||
+                          !capabilities.canEditDescription
+                        }
                         value={field.value ?? ''}
                         placeholder="Optional construction context"
                       />
@@ -460,7 +467,7 @@ export function BomBuilderPage({
                   </FormItem>
                 )}
               />
-              {shouldShowSaveError(saveError) ? (
+              {shouldShowSaveError(saveError, activeIndex) ? (
                 <div className="space-y-2" role="alert">
                   <p>{saveError!.message}</p>
                   {saveError instanceof BillOfMaterialsRequestError &&
@@ -847,6 +854,7 @@ export function BomBuilderPage({
                                     aria-label="Manually verified"
                                     checked={field.value === true}
                                     disabled={
+                                      Boolean(applicationSource) ||
                                       !capabilities.canEditComposition ||
                                       !isCompleteBillOfMaterialsLine(activeLine)
                                     }
@@ -1041,14 +1049,18 @@ function readOnlyReasonMessage(
   return null
 }
 
-function shouldShowSaveError(error: Error | null) {
+function shouldShowSaveError(error: Error | null, activeIndex: number | null) {
   if (!error) return false
   if (!(error instanceof BillOfMaterialsRequestError)) return true
   const fields = Object.keys(error.fieldErrors)
   return (
     fields.length === 0 ||
-    fields.includes('productId') ||
-    fields.includes('productionOrderNumber')
+    fields.some(
+      (field) =>
+        field !== 'name' &&
+        field !== `lines.${activeIndex}.materialId` &&
+        field !== `lines.${activeIndex}.patternSetId`,
+    )
   )
 }
 

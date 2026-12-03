@@ -6,7 +6,11 @@ import {
 } from '#modules/bills_of_materials/services/create_bill_of_materials'
 import { claimImplementationOrder } from '#modules/bills_of_materials/services/implementation_order_slot'
 import { loadBillOfMaterialsDetail } from '#modules/bills_of_materials/services/read_bills_of_materials'
-import { deriveTemplateApplicationSnapshot } from '#modules/bills_of_materials/services/template_application_snapshot'
+import {
+  deriveTemplateApplicationSnapshot,
+  type BillOfMaterialsCopySourceLine,
+} from '#modules/bills_of_materials/services/template_application_snapshot'
+import { planRequestedBillOfMaterialsLines } from '#modules/bills_of_materials/services/plan_requested_bill_of_materials_lines'
 import db from '@adonisjs/lucid/services/db'
 import type {
   ApplyBillOfMaterialsTemplateRequest,
@@ -34,9 +38,23 @@ export async function applyBillOfMaterialsTemplate(
       .where('billOfMaterialsId', template.id)
       .orderBy('displayOrder', 'asc')
       .forUpdate()
+    let lines: BillOfMaterialsCopySourceLine[] = sourceLines
+    if (payload.lines) {
+      const plan = await planRequestedBillOfMaterialsLines(payload.lines, sourceLines, trx)
+      lines = plan.lines.map(
+        ({ requested, materialDatabaseId, patternSetDatabaseId }, displayOrder) => ({
+          constructionPiece: requested.constructionPiece,
+          materialId: materialDatabaseId,
+          materialQuantity: requested.materialQuantity,
+          patternSetId: patternSetDatabaseId,
+          lineNote: requested.lineNote,
+          displayOrder,
+        })
+      )
+    }
     const snapshot = deriveTemplateApplicationSnapshot({
       description: template.description,
-      lines: sourceLines,
+      lines,
     })
 
     const implementation = await BillOfMaterial.create(

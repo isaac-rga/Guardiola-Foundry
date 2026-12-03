@@ -1,4 +1,5 @@
 import {
+  applyBillOfMaterialsTemplateRequestSchema,
   associateBillOfMaterialsTemplateProductRequestSchema,
   associateBillOfMaterialsTemplateProductVariantRequestSchema,
   billOfMaterialsDetailSchema,
@@ -9,6 +10,7 @@ import {
   updateBillOfMaterialsRequestSchema,
 } from '@guardiola-foundry/shared-validation'
 import type {
+  ApplyBillOfMaterialsTemplateRequest,
   AssociateBillOfMaterialsTemplateRequest,
   BillOfMaterialsDetail,
   BillOfMaterialsRestoreConflictResponse,
@@ -174,6 +176,35 @@ export async function createBillOfMaterials(
   if (!response.ok) {
     throw new BillOfMaterialsRequestError(
       getResponseErrorMessage(body, 'Unable to save the Bill of Materials.'),
+      readFieldErrors(body),
+      response.status,
+    )
+  }
+  return billOfMaterialsDetailSchema.parse(body)
+}
+
+export async function applyBillOfMaterialsTemplate(
+  token: string,
+  originId: string,
+  payload: ApplyBillOfMaterialsTemplateRequest,
+): Promise<BillOfMaterialsDetail> {
+  const response = await fetch(
+    resolveApiUrl(`/bills-of-materials/${originId}/implementations`),
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(
+        applyBillOfMaterialsTemplateRequestSchema.parse(payload),
+      ),
+    },
+  )
+  const body = await response.json()
+  if (!response.ok) {
+    throw new BillOfMaterialsRequestError(
+      getResponseErrorMessage(body, 'Unable to apply the BOM Template.'),
       readFieldErrors(body),
       response.status,
     )

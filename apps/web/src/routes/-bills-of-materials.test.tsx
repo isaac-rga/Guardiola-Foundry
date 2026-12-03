@@ -71,6 +71,144 @@ describe('Bills of Materials route', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('prepares an edited Template copy from a Production Order before saving', async () => {
+    const user = userEvent.setup()
+    const template = billOfMaterialsDetailFixture()
+    const order = { number: 42, name: 'Custom Jackie', storeReference: null }
+    const implementation = { id: 'BOM-ABCDEF', name: '00042 / Custom Jackie' }
+    let saved = false
+    let deleted = false
+    let occupied = false
+    let sourceLineRemoved = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me') return jsonResponse(sessionFixture())
+      if (url.pathname === '/production-orders/42') {
+        return jsonResponse({
+          ...order,
+          currentImplementation: saved
+            ? implementation
+            : occupied
+              ? { id: 'BOM-OTHER2', name: 'Another Implementation' }
+              : null,
+        })
+      }
+      if (url.pathname === '/bills-of-materials') {
+        expect(url.searchParams.get('kind')).toBe('template')
+        return jsonResponse(
+          catalogResponse(
+            url.searchParams.get('search') === 'Jackie' ? [template] : [],
+          ),
+        )
+      }
+      if (url.pathname === `/bills-of-materials/${template.id}`)
+        return jsonResponse(
+          deleted ? { ...template, deletedAt: template.updatedAt } : template,
+        )
+      if (
+        url.pathname === `/bills-of-materials/${template.id}/implementations` &&
+        init?.method === 'POST'
+      ) {
+        const payload = JSON.parse(String(init.body))
+        expect(payload).toMatchObject({
+          name: implementation.name,
+          productionOrderNumber: 42,
+          lines: [
+            {
+              materialQuantity: 4.25,
+              verified: false,
+            },
+          ],
+        })
+        if (deleted)
+          return jsonResponse(
+            { message: 'BOM Template not found.' },
+            { status: 404 },
+          )
+        if (occupied) {
+          expect(payload.lines[0].id).toBe(template.lines[0].id)
+          return jsonResponse(
+            { message: 'Order slot is occupied.' },
+            { status: 409 },
+          )
+        }
+        if (sourceLineRemoved && payload.lines[0].id === template.lines[0].id)
+          return jsonResponse(
+            { errors: { 'lines.0.id': ['Select a valid existing BOM Line.'] } },
+            { status: 422 },
+          )
+        expect(payload.lines[0].id).toBeNull()
+        saved = true
+        return jsonResponse(
+          {
+            ...template,
+            ...implementation,
+            kind: 'implementation',
+            productionOrder: order,
+          },
+          { status: 201 },
+        )
+      }
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+    seedStoredSession()
+    const { queryClient } = renderBillsOfMaterialsRoute(
+      '/app/production-orders/42',
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'From template' }),
+    )
+    const picker = within(await screen.findByRole('dialog'))
+    await user.type(picker.getByRole('searchbox'), 'Jackie')
+    await user.click(
+      await picker.findByRole('button', {
+        name: /Jackie base construction.*Standalone/,
+      }),
+    )
+    expect(
+      await screen.findByRole('textbox', { name: 'BOM Name' }),
+    ).toHaveValue(implementation.name)
+    const meters = screen.getByRole('spinbutton', { name: 'Final meters' })
+    expect(meters).toHaveValue(3.125)
+    expect(
+      screen.getByRole('checkbox', { name: 'Manually verified' }),
+    ).not.toBeChecked()
+    await user.clear(meters)
+    await user.type(meters, '4.25')
+    occupied = true
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Order slot is occupied.',
+    )
+    deleted = true
+    await act(() => queryClient.refetchQueries())
+    expect(
+      screen.getByRole('spinbutton', { name: 'Final meters' }),
+    ).toHaveValue(4.25)
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'BOM Template not found.',
+    )
+    deleted = false
+    occupied = false
+    sourceLineRemoved = true
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Select a valid existing BOM Line.',
+    )
+    await user.click(screen.getByRole('button', { name: 'Duplicate line' }))
+    await user.click(
+      screen.getAllByRole('button', {
+        name: /Outer skirt.*Ivory Silk Crepe/,
+      })[0],
+    )
+    await user.click(screen.getByRole('button', { name: 'Remove line' }))
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    expect(
+      await screen.findByRole('link', { name: implementation.name }),
+    ).toBeInTheDocument()
+  })
+
   it('abandons without creating, then validates, saves, and reloads a Template', async () => {
     const user = userEvent.setup()
     let billsOfMaterials: unknown[] = []
@@ -2945,6 +3083,7 @@ function renderBillsOfMaterialsRoute(
     },
   })
   return {
+    queryClient,
     router,
     ...render(
       <QueryClientProvider client={queryClient}>

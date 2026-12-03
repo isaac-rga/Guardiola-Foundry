@@ -1,20 +1,15 @@
-import Material from '#models/material'
-import {
-  BillOfMaterialsUpdateValidationError,
-  planBillOfMaterialsLineReplacement,
-} from '#modules/bills_of_materials/domain/bill_of_materials_line_replacement'
+import { BillOfMaterialsUpdateValidationError } from '#modules/bills_of_materials/domain/bill_of_materials_line_replacement'
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
 import { generateBillOfMaterialsLineId } from '#modules/bills_of_materials/services/create_bill_of_materials'
 import { loadBillOfMaterialsDetail } from '#modules/bills_of_materials/services/read_bills_of_materials'
 import { lockTemplateProductVariant } from '#modules/bills_of_materials/services/template_product_slot'
-import PatternSet from '#modules/pattern_sets/models/pattern_set'
+import { planRequestedBillOfMaterialsLines } from '#modules/bills_of_materials/services/plan_requested_bill_of_materials_lines'
 import { lockProductIncludingDeleted } from '#modules/products/lock_product'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type {
   BillOfMaterialsDetail,
-  UpdateBillOfMaterialsLineRequest,
   UpdateBillOfMaterialsRequest,
 } from '@guardiola-foundry/shared-types'
 import { DateTime } from 'luxon'
@@ -42,31 +37,7 @@ export async function updateBillOfMaterials(
     const existingLines = await BillOfMaterialLine.query({ client: trx })
       .where('billOfMaterialsId', billOfMaterials.id)
       .forUpdate()
-    const materials = await loadRequestedMaterials(payload.lines, trx)
-    const patternSets = await loadRequestedPatternSets(payload.lines, trx)
-    const linePlan = planBillOfMaterialsLineReplacement(
-      payload.lines,
-      existingLines.map((line) => ({
-        publicId: line.publicId,
-        constructionPiece: line.constructionPiece,
-        materialId: line.materialId,
-        materialQuantity: line.materialQuantity,
-        patternSetId: line.patternSetId,
-        verified: line.verifiedAt !== null,
-      })),
-      new Map(
-        [...materials].map(([publicId, material]) => [
-          publicId,
-          { databaseId: material.id, available: material.deletedAt === null },
-        ])
-      ),
-      new Map(
-        [...patternSets].map(([publicId, patternSet]) => [
-          publicId,
-          { databaseId: patternSet.id, available: patternSet.status === 'active' },
-        ])
-      )
-    )
+    const linePlan = await planRequestedBillOfMaterialsLines(payload.lines, existingLines, trx)
     const existingLineByPublicId = new Map(existingLines.map((line) => [line.publicId, line]))
 
     const removedLineIds = existingLines
@@ -174,35 +145,6 @@ async function assertRelatedStructureIsEditable(
       'Restore the assigned Product before editing this Bill of Materials.'
     )
   }
-}
-
-async function loadRequestedMaterials(
-  lines: UpdateBillOfMaterialsLineRequest[],
-  trx: TransactionClientContract
-) {
-  const publicIds = [
-    ...new Set(lines.flatMap((line) => (line.materialId ? [line.materialId] : []))),
-  ]
-  if (publicIds.length === 0) return new Map<string, Material>()
-  const materials = await Material.queryWithDeleted()
-    .useTransaction(trx)
-    .whereIn('publicId', publicIds)
-    .forUpdate()
-  return new Map(materials.map((material) => [material.publicId, material]))
-}
-
-async function loadRequestedPatternSets(
-  lines: UpdateBillOfMaterialsLineRequest[],
-  trx: TransactionClientContract
-) {
-  const publicIds = [
-    ...new Set(lines.flatMap((line) => (line.patternSetId ? [line.patternSetId] : []))),
-  ]
-  if (publicIds.length === 0) return new Map<string, PatternSet>()
-  const patternSets = await PatternSet.query({ client: trx })
-    .whereIn('publicId', publicIds)
-    .forUpdate()
-  return new Map(patternSets.map((patternSet) => [patternSet.publicId, patternSet]))
 }
 
 export class BillOfMaterialsNotFoundError extends Error {}

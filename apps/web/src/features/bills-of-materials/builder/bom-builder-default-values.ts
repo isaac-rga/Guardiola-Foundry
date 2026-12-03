@@ -17,6 +17,7 @@ export type BomBuilderContext =
   | { kind: 'template'; sourceBillOfMaterials?: BillOfMaterialsDetail }
   | {
       kind: 'implementation'
+      sourceBillOfMaterials?: BillOfMaterialsDetail
       productionOrder: BillOfMaterialsProductionOrderReference
     }
 
@@ -78,9 +79,12 @@ export function resolveBomBuilderDefaultValues({
       .slice(0, BILL_OF_MATERIALS_NAME_MAX_LENGTH)
       .replace(/[\uD800-\uDBFF]$/u, '')
       .trimEnd(),
-    description: null,
+    description: context.sourceBillOfMaterials?.description ?? null,
     productionOrderNumber: number,
-    lines: [],
+    lines:
+      context.sourceBillOfMaterials?.lines.map((line) =>
+        mapLineDefaultValues(line, false),
+      ) ?? [],
   }
 }
 

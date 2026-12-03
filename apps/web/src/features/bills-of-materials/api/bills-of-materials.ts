@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import type {
+  ApplyBillOfMaterialsTemplateRequest,
   AssociateBillOfMaterialsTemplateRequest,
   BillOfMaterialsSummary,
   CreateBillOfMaterialsRequest,
@@ -21,6 +22,7 @@ import { invalidateProductionOrderDetail } from '@/features/production-orders/ap
 import { billsOfMaterialsQueryKey } from './bills-of-materials-query-key'
 import {
   BillOfMaterialsRequestError,
+  applyBillOfMaterialsTemplate,
   associateBillOfMaterialsTemplate,
   createBillOfMaterials,
   deleteBillOfMaterials,
@@ -124,6 +126,18 @@ export function useCreateBillOfMaterials(token: string) {
   }
 }
 
+export function useSelectBomTemplate(token: string) {
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const template = await getBillOfMaterials(token, id)
+      if (template.deletedAt || template.kind !== 'template') {
+        throw new Error('Template is unavailable.')
+      }
+      return template
+    },
+  })
+}
+
 export function useBillOfMaterials(token: string, billOfMaterialsId: string) {
   return useQuery({
     queryKey: [...billsOfMaterialsQueryKey, billOfMaterialsId],
@@ -163,6 +177,30 @@ export function useUpdateBillOfMaterials(
     saveError: mutation.error,
     resetSaveError: mutation.reset,
   }
+}
+
+export function useApplyBillOfMaterialsTemplate(
+  token: string,
+  originId: string,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: ApplyBillOfMaterialsTemplateRequest) =>
+      applyBillOfMaterialsTemplate(token, originId, payload),
+    onSuccess: ({ productionOrder }) =>
+      invalidateBillOfMaterialsAndOwner(queryClient, productionOrder?.number),
+    onError: (error, payload) => {
+      if (
+        error instanceof BillOfMaterialsRequestError &&
+        error.status === 409
+      ) {
+        return invalidateProductionOrderDetail(
+          queryClient,
+          payload.productionOrderNumber,
+        )
+      }
+    },
+  })
 }
 
 export function useDeriveBillOfMaterialsTemplate(

@@ -67,10 +67,39 @@ test.group('Bills of Materials', (group) => {
       .header('Authorization', `Bearer ${session.token}`)
     sourceSnapshot.assertStatus(200)
 
+    const draftLines = [
+      {
+        id: source.body().lines[0].id,
+        constructionPiece: 'Custom skirt',
+        materialId: 'M-0001',
+        materialQuantity: 4.5,
+        patternSetId: patternSet.id,
+        lineNote: 'Cut on grain',
+        verified: true,
+      },
+      {
+        id: null,
+        constructionPiece: 'Sleeve',
+        materialId: null,
+        materialQuantity: null,
+        patternSetId: null,
+        lineNote: null,
+        verified: false,
+      },
+    ]
+    const invalid = await client
+      .post(`/bills-of-materials/${source.body().id}/implementations`)
+      .header('Authorization', `Bearer ${session.token}`)
+      .json({
+        name: 'Invalid draft',
+        productionOrderNumber: orderNumber,
+        lines: [draftLines[0], { ...draftLines[1], materialId: 'M-0001' }],
+      })
+    invalid.assertStatus(422)
     const applied = await client
       .post(`/bills-of-materials/${source.body().id}/implementations`)
       .header('Authorization', `Bearer ${session.token}`)
-      .json({ name: 'Jackie - Blush', productionOrderNumber: orderNumber })
+      .json({ name: 'Jackie - Blush', productionOrderNumber: orderNumber, lines: draftLines })
     const unchangedSource = await client
       .get(`/bills-of-materials/${source.body().id}`)
       .header('Authorization', `Bearer ${session.token}`)
@@ -107,9 +136,9 @@ test.group('Bills of Materials', (group) => {
       })),
       [
         {
-          constructionPiece: 'Outer skirt',
+          constructionPiece: 'Custom skirt',
           materialId: 'M-0001',
-          materialQuantity: 3.125,
+          materialQuantity: 4.5,
           patternSetId: patternSet.id,
           lineNote: 'Cut on grain',
           order: 0,
@@ -117,7 +146,7 @@ test.group('Bills of Materials', (group) => {
           attention: ['material-needs-attention', 'pattern-needs-attention'],
         },
         {
-          constructionPiece: 'Lining',
+          constructionPiece: 'Sleeve',
           materialId: null,
           materialQuantity: null,
           patternSetId: null,

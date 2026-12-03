@@ -336,6 +336,7 @@ export const associateBillOfMaterialsTemplateProductVariantRequestSchema = z.obj
 }) satisfies z.ZodType<AssociateBillOfMaterialsTemplateProductVariantRequest>
 
 export const applyBillOfMaterialsTemplateRequestSchema = z.object({
+  lines: z.array(updateBillOfMaterialsLineRequestSchema).optional(),
   name: billOfMaterialsNameSchema,
   productionOrderNumber: productionOrderNumberSchema,
 }) satisfies z.ZodType<ApplyBillOfMaterialsTemplateRequest>

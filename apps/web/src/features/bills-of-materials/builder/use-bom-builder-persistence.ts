@@ -9,6 +9,7 @@ import type {
 import { createBillOfMaterialsRequestSchema } from '@guardiola-foundry/shared-validation'
 
 import {
+  useApplyBillOfMaterialsTemplate,
   useCreateBillOfMaterials,
   useDeriveBillOfMaterialsTemplate,
   useUpdateBillOfMaterials,
@@ -18,6 +19,7 @@ import { BillOfMaterialsRequestError } from '../api/endpoints'
 type BuilderFormValues = z.input<typeof createBillOfMaterialsRequestSchema>
 
 export function useBomBuilderPersistence({
+  applicationSource,
   derivationOriginId,
   existing,
   fields,
@@ -25,6 +27,7 @@ export function useBomBuilderPersistence({
   onSaved,
   token,
 }: {
+  applicationSource?: BillOfMaterialsDetail
   derivationOriginId?: string
   existing?: BillOfMaterialsDetail
   fields: Array<{ id: string }>
@@ -32,6 +35,10 @@ export function useBomBuilderPersistence({
   onSaved: () => void
   token: string
 }) {
+  const applicationMutation = useApplyBillOfMaterialsTemplate(
+    token,
+    applicationSource?.id ?? '',
+  )
   const createMutation = useCreateBillOfMaterials(token)
   const derivationMutation = useDeriveBillOfMaterialsTemplate(
     token,
@@ -39,13 +46,15 @@ export function useBomBuilderPersistence({
   )
   const updateMutation = useUpdateBillOfMaterials(token, existing?.id ?? '')
   const allowNavigation = useRef(false)
-  const persistedLineIds = useRef(new Map<string, string>())
-
-  if (existing && persistedLineIds.current.size === 0) {
-    fields.forEach((field, index) => {
-      const persistedId = existing.lines[index]?.id
-      if (persistedId) persistedLineIds.current.set(field.id, persistedId)
-    })
+  const persistedLineIds = useRef<Map<string, string> | null>(null)
+  if (persistedLineIds.current === null) {
+    const initialLines = (existing ?? applicationSource)?.lines
+    persistedLineIds.current = new Map(
+      fields.flatMap((field, index) => {
+        const id = initialLines?.[index]?.id
+        return id ? [[field.id, id]] : []
+      }),
+    )
   }
 
   const blocker = useBlocker({
@@ -56,20 +65,28 @@ export function useBomBuilderPersistence({
 
   const submit = form.handleSubmit(async (values) => {
     try {
+      const linesWithIds = () =>
+        values.lines.map((line, index) => ({
+          ...line,
+          id: persistedLineIds.current?.get(fields[index].id) ?? null,
+        }))
       if (derivationOriginId && values.kind === 'template') {
         await derivationMutation.deriveTemplate({
           name: values.name,
           productId: values.productId,
+        })
+      } else if (applicationSource && values.kind === 'implementation') {
+        await applicationMutation.mutateAsync({
+          name: values.name,
+          productionOrderNumber: values.productionOrderNumber,
+          lines: linesWithIds(),
         })
       } else if (existing) {
         await updateMutation.updateBillOfMaterials({
           updatedAt: existing.updatedAt,
           name: values.name,
           description: values.description,
-          lines: values.lines.map((line, index) => ({
-            id: persistedLineIds.current.get(fields[index].id) ?? null,
-            ...line,
-          })),
+          lines: linesWithIds(),
         })
       } else {
         await createMutation.createBillOfMaterials(values)
@@ -92,14 +109,15 @@ export function useBomBuilderPersistence({
       onExit()
     },
     isSaving:
+      applicationMutation.isPending ||
       createMutation.isSaving ||
       derivationMutation.isSaving ||
       updateMutation.isSaving,
-    saveError: derivationOriginId
-      ? derivationMutation.saveError
-      : existing
-        ? updateMutation.saveError
-        : createMutation.saveError,
+    saveError:
+      applicationMutation.error ??
+      derivationMutation.saveError ??
+      updateMutation.saveError ??
+      createMutation.saveError,
     submit,
   }
 }

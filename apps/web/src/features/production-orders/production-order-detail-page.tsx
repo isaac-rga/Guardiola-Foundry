@@ -1,3 +1,4 @@
+import type { BillOfMaterialsDetail } from '@guardiola-foundry/shared-types'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowRightIcon } from 'lucide-react'
@@ -9,6 +10,7 @@ import {
   useAppShell,
   useExpireSessionOnUnauthorized,
 } from '@/features/app-shell/authenticated-app-shell'
+import { TemplatePicker } from '@/features/bills-of-materials/components/template-picker'
 import { ImplementationBuilder } from '@/features/bills-of-materials/builder/implementation-builder'
 import { useProductionOrderDetail } from '@/features/production-orders/api/queries'
 import { ProductionOrderDialog } from '@/features/production-orders/components/production-order-dialog'
@@ -22,13 +24,16 @@ export function ProductionOrderDetailPage({
   const { session } = useAppShell()
   const order = useProductionOrderDetail(session.token, orderNumber)
   const sessionExpired = useExpireSessionOnUnauthorized(order.error)
-  const [isCreatingBom, setIsCreatingBom] = useState(false)
+  const [creationSource, setCreationSource] = useState<
+    BillOfMaterialsDetail | 'scratch' | null
+  >(null)
 
-  if (isCreatingBom && order.data) {
+  if (creationSource && order.data) {
     return (
       <ImplementationBuilder
+        template={creationSource === 'scratch' ? undefined : creationSource}
         productionOrder={order.data}
-        onExit={() => setIsCreatingBom(false)}
+        onExit={() => setCreationSource(null)}
       />
     )
   }
@@ -101,13 +106,19 @@ export function ProductionOrderDetailPage({
                         />
                       </Link>
                     ) : (
-                      <Button
-                        onClick={() => setIsCreatingBom(true)}
-                        size="sm"
-                        type="button"
-                      >
-                        Create from scratch
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          onClick={() => setCreationSource('scratch')}
+                          size="sm"
+                          type="button"
+                        >
+                          Create from scratch
+                        </Button>
+                        <TemplatePicker
+                          token={session.token}
+                          onSelect={setCreationSource}
+                        />
+                      </div>
                     )}
                   </dd>
                 </div>

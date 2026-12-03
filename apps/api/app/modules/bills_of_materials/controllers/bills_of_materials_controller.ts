@@ -140,7 +140,10 @@ export default class BillsOfMaterialsController {
       if (error instanceof BillOfMaterialsTemplateNotFoundError) {
         return response.notFound({ message: 'BOM Template not found.' })
       }
-      if (error instanceof ImplementationOrderUnavailableError) {
+      if (
+        error instanceof ImplementationOrderUnavailableError ||
+        error instanceof BillOfMaterialsUpdateValidationError
+      ) {
         return response.unprocessableEntity({ errors: { [error.field]: [error.message] } })
       }
       if (error instanceof ImplementationOrderConflictError) {
