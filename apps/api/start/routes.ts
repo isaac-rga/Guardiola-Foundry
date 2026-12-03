@@ -96,5 +96,9 @@ router
       BillsOfMaterialsController,
       'associateProduct',
     ])
+    router.post('/bills-of-materials/:billOfMaterialsId/product-variant', [
+      BillsOfMaterialsController,
+      'associateProductVariant',
+    ])
   })
   .use(middleware.bearerAuth())

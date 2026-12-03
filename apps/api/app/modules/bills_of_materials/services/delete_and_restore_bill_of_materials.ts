@@ -1,10 +1,12 @@
-import Product from '#models/product'
+import ProductVariant from '#models/product_variant'
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import {
   findCurrentOrderImplementation,
   lockImplementationOrder,
 } from '#modules/bills_of_materials/services/implementation_order_slot'
 import { loadBillOfMaterialsDetail } from '#modules/bills_of_materials/services/read_bills_of_materials'
+import { findCurrentTemplateInSlot } from '#modules/bills_of_materials/services/template_product_slot'
+import { lockProductIncludingDeleted } from '#modules/products/lock_product'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type {
@@ -36,9 +38,6 @@ export async function restoreBillOfMaterials(
     const candidate = await candidateQuery.first()
     if (!candidate?.deletedAt) return 'not-found'
 
-    if (candidate.kind === 'template' && candidate.productId !== null) {
-      await lockProduct(candidate.productId, trx)
-    }
     if (candidate.productionOrderId !== null) {
       const order = await lockImplementationOrder(candidate.productionOrderId, trx)
       if (!order) return 'not-found'
@@ -59,12 +58,6 @@ export async function restoreBillOfMaterials(
   })
 }
 
-async function lockProduct(id: number, trx: TransactionClientContract) {
-  const query = Product.query({ client: trx }).where('id', id).forUpdate()
-  Product.includeDeleted(query)
-  await query.firstOrFail()
-}
-
 async function findRestoreConflict(
   billOfMaterials: BillOfMaterial,
   trx: TransactionClientContract
@@ -72,13 +65,18 @@ async function findRestoreConflict(
   if (billOfMaterials.productionOrderId !== null) {
     return findCurrentOrderImplementation(billOfMaterials.productionOrderId, trx)
   }
+  // An assigned Template can be restored even if its catalog record is unavailable.
   if (billOfMaterials.productId !== null) {
-    const occupant = await BillOfMaterial.query({ client: trx })
-      .where('kind', 'template')
-      .where('productId', billOfMaterials.productId)
-      .whereNot('id', billOfMaterials.id)
-      .first()
-    return occupant ? { id: occupant.publicId, name: occupant.name } : null
+    await lockProductIncludingDeleted(billOfMaterials.productId, trx)
+    return findCurrentTemplateInSlot('productId', billOfMaterials.productId, trx)
+  }
+  if (billOfMaterials.productVariantId !== null) {
+    await ProductVariant.queryWithDeleted()
+      .useTransaction(trx)
+      .where('id', billOfMaterials.productVariantId)
+      .forUpdate()
+      .firstOrFail()
+    return findCurrentTemplateInSlot('productVariantId', billOfMaterials.productVariantId, trx)
   }
 
   return null

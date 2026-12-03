@@ -1,7 +1,7 @@
 import {
   BillOfMaterialsValidationError,
   BillOfMaterialsProductConflictError,
-  associateBillOfMaterialsTemplateProduct,
+  associateBillOfMaterialsTemplate,
   createBillOfMaterials,
   getBillOfMaterials,
   listBillsOfMaterials,
@@ -21,9 +21,11 @@ import {
   ImplementationOrderConflictError,
   ImplementationOrderUnavailableError,
 } from '#modules/bills_of_materials/services/implementation_order_slot'
+import type { TemplateCatalogField } from '#modules/bills_of_materials/services/template_product_slot'
 import {
   applyBillOfMaterialsTemplateRequestSchema,
   associateBillOfMaterialsTemplateProductRequestSchema,
+  associateBillOfMaterialsTemplateProductVariantRequestSchema,
   createBillOfMaterialsRequestSchema,
   deriveBillOfMaterialsTemplateRequestSchema,
   billOfMaterialsRestoreConflictResponseSchema,
@@ -222,26 +224,56 @@ export default class BillsOfMaterialsController {
       return response.unprocessableEntity({ errors: payload.error.flatten().fieldErrors })
     }
 
-    const result = await associateBillOfMaterialsTemplateProduct(
+    return this.associateTemplate(
       params.billOfMaterialsId,
-      payload.data.productId
+      payload.data.productId,
+      'productId',
+      response
     )
+  }
+
+  async associateProductVariant({ params, request, response }: HttpContext) {
+    const payload = associateBillOfMaterialsTemplateProductVariantRequestSchema.safeParse(
+      request.body()
+    )
+    if (!payload.success) {
+      return response.unprocessableEntity({ errors: payload.error.flatten().fieldErrors })
+    }
+
+    return this.associateTemplate(
+      params.billOfMaterialsId,
+      payload.data.productVariantId,
+      'productVariantId',
+      response
+    )
+  }
+
+  private async associateTemplate(
+    billOfMaterialsId: string,
+    destinationId: string,
+    field: TemplateCatalogField,
+    response: HttpContext['response']
+  ) {
+    const result = await associateBillOfMaterialsTemplate(billOfMaterialsId, destinationId, field)
+    const destination = field === 'productId' ? 'Product' : 'Product Variant'
     if (result === 'template-not-found') {
       return response.notFound({ message: 'BOM Template not found.' })
     }
     if (result === 'template-already-associated') {
       return response.unprocessableEntity({
-        errors: { productId: ['A Template Product association is permanent once assigned.'] },
+        errors: { [field]: [`A Template ${destination} association is permanent once assigned.`] },
       })
     }
-    if (result === 'product-unavailable') {
+    if (result === 'destination-unavailable') {
       return response.unprocessableEntity({
-        errors: { productId: ['BOM Templates can only be associated with an active Product.'] },
+        errors: {
+          [field]: [`BOM Templates can only be associated with an active ${destination}.`],
+        },
       })
     }
     if ('conflict' in result) {
       return response.conflict({
-        message: `Product is already associated with ${result.conflict.name}.`,
+        message: `${destination} is already associated with ${result.conflict.name}.`,
         conflictingTemplate: result.conflict,
       })
     }

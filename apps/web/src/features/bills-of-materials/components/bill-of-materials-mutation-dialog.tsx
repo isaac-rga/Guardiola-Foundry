@@ -33,9 +33,20 @@ export function BillOfMaterialsMutationDialog({
 }) {
   const restoring = action === 'restore'
   const productionOrder = target?.productionOrder
-  const relationship = productionOrder
+  const productVariant = target?.productVariant
+  const slot = productionOrder
     ? 'Production Order slot'
-    : 'Product association'
+    : productVariant
+      ? 'Product Variant slot'
+      : target?.product
+        ? 'Product slot'
+        : null
+  const slotEffect = slot
+    ? ` and ${restoring ? 'reclaims' : 'releases'} its ${slot}`
+    : ''
+  const templateOwner = productVariant
+    ? `${productVariant.name} · ${productVariant.id} · ${productVariant.product.name}`
+    : target?.product?.name ?? 'Standalone'
   const conflict =
     error instanceof BillOfMaterialsRestoreConflictError
       ? error.conflictingBillOfMaterials
@@ -51,15 +62,15 @@ export function BillOfMaterialsMutationDialog({
           </DialogTitle>
           <DialogDescription>
             {restoring
-              ? `Restoring makes this BOM available again and reclaims its ${relationship}.`
-              : `This removes the BOM from normal views and releases its ${relationship}. Its independent descendants remain available.`}
+              ? `Restoring makes this BOM available again${slotEffect}.`
+              : `This removes the BOM from normal views${slotEffect}. Its independent descendants remain available.`}
           </DialogDescription>
         </DialogHeader>
         <div className="rounded-xl border border-border/70 bg-muted/20 px-4 py-3 text-sm">
           <p className="font-medium">{target?.name}</p>
           <p className="mt-1 text-xs text-muted-foreground">
             {target?.kind === 'template'
-              ? `Template · ${target.product?.name ?? 'No Product'}`
+              ? `Template · ${templateOwner}`
               : productionOrder
                 ? `Implementation · ${formatProductionOrderNumber(productionOrder.number)} · ${productionOrder.name}`
                 : null}

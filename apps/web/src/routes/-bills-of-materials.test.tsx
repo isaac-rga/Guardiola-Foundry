@@ -1,3 +1,7 @@
+import type {
+  BillOfMaterialsDetail,
+  ProductSummary,
+} from '@guardiola-foundry/shared-types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
@@ -1405,6 +1409,220 @@ describe('Bills of Materials route', () => {
     ).toBeInTheDocument()
   })
 
+  it('associates a Product Variant and displays it in the catalog and BOM detail', async () => {
+    const user = userEvent.setup()
+    const product = productFixture()
+    const productReference = {
+      id: product.id,
+      name: product.name,
+      availability: 'available' as const,
+    }
+    const variant = {
+      id: 'PV-CHAPEL',
+      productId: product.id,
+      name: 'Chapel Train',
+      status: 'active',
+      deletedAt: null,
+      createdAt: product.createdAt,
+    }
+    const sharedTemplate = {
+      ...billOfMaterialsFixture(),
+      id: 'BOM-DEF567',
+      name: 'Shared construction',
+      product: productReference,
+    }
+    let template: BillOfMaterialsDetail = {
+      ...billOfMaterialsFixture(),
+      lines: [],
+    }
+    const associationBodies: unknown[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me') return jsonResponse(sessionFixture())
+      if (url.pathname === '/bills-of-materials') {
+        return jsonResponse(catalogResponse([template, sharedTemplate]))
+      }
+      if (url.pathname === '/products') {
+        return jsonResponse({ products: [product], collections: [] })
+      }
+      if (url.pathname === `/products/${product.id}/variants`) {
+        return jsonResponse({ variants: [variant] })
+      }
+      if (
+        url.pathname === `/bills-of-materials/${template.id}/product-variant` &&
+        init?.method === 'POST'
+      ) {
+        associationBodies.push(JSON.parse(String(init.body)))
+        template = {
+          ...template,
+          productVariant: {
+            id: variant.id,
+            name: variant.name,
+            availability: 'available',
+            product: productReference,
+          },
+        }
+        return jsonResponse(template)
+      }
+      if (url.pathname === `/bills-of-materials/${template.id}`) {
+        return jsonResponse(template)
+      }
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+
+    seedStoredSession()
+    renderBillsOfMaterialsRoute()
+    await screen.findByText(template.name)
+    const actions = screen.getByRole('button', {
+      name: `Actions for ${template.name}`,
+    })
+    await user.click(actions)
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Associate Product Variant' }),
+    )
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(actions).toHaveFocus())
+
+    await user.click(actions)
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Associate Product Variant' }),
+    )
+    const picker = within(
+      screen.getByRole('dialog', { name: 'Choose Product Variant' }),
+    )
+    await user.click(await picker.findByRole('combobox', { name: 'Product' }))
+    await user.click(
+      await screen.findByRole('option', { name: /Jackie.*P-JACKIE/ }),
+    )
+    await user.click(
+      await picker.findByRole('button', { name: /Chapel Train.*PV-CHAPEL/ }),
+    )
+
+    const row = within(
+      screen.getByRole('row', { name: new RegExp(template.name) }),
+    )
+    expect(await row.findByText(variant.name)).toBeInTheDocument()
+    expect(row.getByText(/Jackie.*P-JACKIE/)).toBeInTheDocument()
+    expect(associationBodies).toEqual([{ productVariantId: variant.id }])
+    await waitFor(() => expect(actions).toHaveFocus())
+    expect(
+      row.getByText('Template associated with Chapel Train.'),
+    ).toHaveAttribute('aria-live', 'polite')
+    await user.click(actions)
+    expect(
+      screen.queryByRole('menuitem', { name: /^Associate/ }),
+    ).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Delete Bill of Materials' }),
+    )
+    const confirmation = screen.getByRole('dialog')
+    expect(confirmation).toHaveTextContent(
+      'Template · Chapel Train · PV-CHAPEL · Jackie',
+    )
+    expect(confirmation).toHaveTextContent('releases its Product Variant slot')
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }))
+
+    await user.click(actions)
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Edit Bill of Materials' }),
+    )
+    expect(await screen.findByText('Assigned Product Variant')).toBeInTheDocument()
+    expect(screen.getByText(variant.name)).toBeInTheDocument()
+    expect(screen.getByText(/Jackie.*P-JACKIE/)).toBeInTheDocument()
+  })
+
+  it('excludes a Product inactivated in the same session when reopening the Variant picker', async () => {
+    const user = userEvent.setup()
+    const template = billOfMaterialsFixture()
+    let product: ProductSummary = productFixture()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me') return jsonResponse(sessionFixture())
+      if (url.pathname === '/bills-of-materials') {
+        return jsonResponse(catalogResponse([template]))
+      }
+      if (url.pathname === '/products') {
+        return jsonResponse({ products: [product], collections: [] })
+      }
+      if (url.pathname === `/products/${product.id}/variants`) {
+        return jsonResponse({
+          variants: [
+            {
+              id: 'PV-BASE23',
+              productId: product.id,
+              name: 'Base',
+              status: 'active',
+              deletedAt: null,
+              createdAt: product.createdAt,
+            },
+          ],
+        })
+      }
+      if (
+        url.pathname === `/products/${product.id}/inactivate` &&
+        init?.method === 'POST'
+      ) {
+        product = { ...product, productStatus: 'inactive' }
+        return jsonResponse({ ...product, shortDescription: null, image: null })
+      }
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+
+    seedStoredSession()
+    renderBillsOfMaterialsRoute(undefined, false, 30_000)
+    await screen.findByText(template.name)
+    await user.click(
+      screen.getByRole('button', { name: `Actions for ${template.name}` }),
+    )
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Associate Product Variant' }),
+    )
+    const picker = within(
+      screen.getByRole('dialog', { name: 'Choose Product Variant' }),
+    )
+    await user.click(await picker.findByRole('combobox', { name: 'Product' }))
+    expect(
+      await screen.findByRole('option', { name: /Jackie.*P-JACKIE/ }),
+    ).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.keyboard('{Escape}')
+
+    await user.click(
+      screen.getByRole('link', { name: 'Products' }),
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Actions for Jackie' }),
+    )
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Inactivate Product' }),
+    )
+    const inactivation = within(
+      screen.getByRole('dialog', { name: 'Inactivate Product?' }),
+    )
+    await user.click(
+      await inactivation.findByRole('button', { name: 'Inactivate Product' }),
+    )
+    await screen.findByText('Product inactivated.')
+
+    await user.click(screen.getByRole('link', { name: 'Bills of Materials' }))
+    await screen.findByText(template.name)
+    await user.click(
+      screen.getByRole('button', { name: `Actions for ${template.name}` }),
+    )
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Associate Product Variant' }),
+    )
+    const reopenedPicker = within(
+      screen.getByRole('dialog', { name: 'Choose Product Variant' }),
+    )
+    expect(
+      await reopenedPicker.findByText('No active Products available.'),
+    ).toBeInTheDocument()
+    expect(
+      reopenedPicker.queryByRole('combobox', { name: 'Product' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('composes, repeats, reorders, and atomically saves BOM Lines from the Construction Board', async () => {
     const user = userEvent.setup()
     const postedBodies: unknown[] = []
@@ -2518,63 +2736,84 @@ describe('Bills of Materials route', () => {
     )
   })
 
-  it('keeps a restore conflict in context and links to the occupying Bill of Materials', async () => {
-    const user = userEvent.setup()
-    const deletedTemplate = {
-      ...billOfMaterialsFixture(),
-      deletedAt: '2026-09-11T12:00:00.000Z',
-      readOnlyReason: 'bom-deleted' as const,
-      product: {
+  it.each(['Product', 'Product Variant'] as const)(
+    'shows a %s restore conflict and links to the occupying Bill of Materials',
+    async (owner) => {
+      const user = userEvent.setup()
+      const product = {
         id: 'P-JACKIE',
         name: 'Jackie',
         availability: 'available' as const,
-      },
-    }
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = new URL(String(input))
-      if (url.pathname === '/auth/me')
-        return jsonResponse(sessionFixture('admin'))
-      if (url.pathname === '/bills-of-materials' && init?.method === 'GET') {
-        return jsonResponse(catalogResponse([deletedTemplate]))
       }
-      if (
-        url.pathname === `/bills-of-materials/${deletedTemplate.id}/restore` &&
-        init?.method === 'POST'
-      ) {
-        return jsonResponse(
-          {
-            message: 'The original Product slot is occupied.',
-            conflictingBillOfMaterials: {
-              id: 'BOM-OCCUP2',
-              name: 'Jackie replacement',
+      const productVariant =
+        owner === 'Product Variant'
+          ? {
+              id: 'PV-CHAPEL',
+              name: 'Chapel Train',
+              availability: 'available' as const,
+              product,
+            }
+          : null
+      const deletedTemplate = {
+        ...billOfMaterialsFixture(),
+        deletedAt: '2026-09-11T12:00:00.000Z',
+        readOnlyReason: 'bom-deleted' as const,
+        product: productVariant ? null : product,
+        productVariant,
+      }
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const url = new URL(String(input))
+        if (url.pathname === '/auth/me')
+          return jsonResponse(sessionFixture('admin'))
+        if (url.pathname === '/bills-of-materials' && init?.method === 'GET') {
+          return jsonResponse(catalogResponse([deletedTemplate]))
+        }
+        if (
+          url.pathname ===
+            `/bills-of-materials/${deletedTemplate.id}/restore` &&
+          init?.method === 'POST'
+        ) {
+          return jsonResponse(
+            {
+              message: `The original ${owner} slot is occupied.`,
+              conflictingBillOfMaterials: {
+                id: 'BOM-OCCUP2',
+                name: 'Jackie replacement',
+              },
             },
-          },
-          { status: 409 },
-        )
-      }
-      throw new Error(`Unexpected request: ${url.pathname}`)
-    })
+            { status: 409 },
+          )
+        }
+        throw new Error(`Unexpected request: ${url.pathname}`)
+      })
 
-    seedStoredSession('admin')
-    renderBillsOfMaterialsRoute()
-    await includeDeletedBillsOfMaterials(user)
-    await user.click(
-      screen.getByRole('button', {
-        name: `Actions for ${deletedTemplate.name}`,
-      }),
-    )
-    await user.click(
-      screen.getByRole('menuitem', { name: 'Restore Bill of Materials' }),
-    )
-    expect(screen.getByRole('dialog')).toHaveTextContent('Template · Jackie')
-    await user.click(screen.getByRole('button', { name: 'Restore BOM' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Restore blocked by Jackie replacement.',
-    )
-    expect(
-      screen.getByRole('button', { name: 'Open Jackie replacement' }),
-    ).toBeInTheDocument()
-  })
+      seedStoredSession('admin')
+      renderBillsOfMaterialsRoute()
+      await includeDeletedBillsOfMaterials(user)
+      await user.click(
+        screen.getByRole('button', {
+          name: `Actions for ${deletedTemplate.name}`,
+        }),
+      )
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Restore Bill of Materials' }),
+      )
+      const dialog = screen.getByRole('dialog')
+      expect(dialog).toHaveTextContent(
+        productVariant
+          ? 'Template · Chapel Train · PV-CHAPEL · Jackie'
+          : 'Template · Jackie',
+      )
+      expect(dialog).toHaveTextContent(`reclaims its ${owner} slot`)
+      await user.click(screen.getByRole('button', { name: 'Restore BOM' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Restore blocked by Jackie replacement.',
+      )
+      expect(
+        screen.getByRole('button', { name: 'Open Jackie replacement' }),
+      ).toBeInTheDocument()
+    },
+  )
 
   it('does not create a typed restore conflict from an invalid 409 response', async () => {
     const user = userEvent.setup()
@@ -2691,6 +2930,7 @@ function mockCatalogRequests(
 function renderBillsOfMaterialsRoute(
   initialEntry = '/app/bills-of-materials',
   queryRetry: boolean | number = false,
+  staleTime = 0,
 ) {
   const router = createRouter({
     routeTree,
@@ -2700,7 +2940,7 @@ function renderBillsOfMaterialsRoute(
   })
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: queryRetry, retryDelay: 0 },
+      queries: { retry: queryRetry, retryDelay: 0, staleTime },
       mutations: { retry: false },
     },
   })
@@ -2742,6 +2982,7 @@ function billOfMaterialsFixture() {
     name: 'Jackie base construction',
     description: 'Reusable starting point',
     product: null,
+    productVariant: null,
     productionOrder: null,
     origin: null,
     deletedAt: null,

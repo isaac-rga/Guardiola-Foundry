@@ -214,6 +214,7 @@ it('starts an Implementation with an editable name and opens it from its Product
     kind: 'implementation',
     description: null,
     product: null,
+    productVariant: null,
     productionOrder: { number: order.number, name: order.name },
     origin: null,
     deletedAt: null,

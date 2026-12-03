@@ -113,7 +113,7 @@ async function resolveDestinationProductId(
     if (isBestEffortSuggestion) return null
     throw new BillOfMaterialsProductConflictError(productSlot.conflictingTemplate)
   }
-  return productSlot.product.id
+  return productSlot.destinationId
 }
 
 export class BillOfMaterialsDerivationOriginNotFoundError extends Error {}

@@ -1,5 +1,6 @@
 import {
   associateBillOfMaterialsTemplateProductRequestSchema,
+  associateBillOfMaterialsTemplateProductVariantRequestSchema,
   billOfMaterialsDetailSchema,
   billOfMaterialsRestoreConflictResponseSchema,
   createBillOfMaterialsRequestSchema,
@@ -8,7 +9,7 @@ import {
   updateBillOfMaterialsRequestSchema,
 } from '@guardiola-foundry/shared-validation'
 import type {
-  AssociateBillOfMaterialsTemplateProductRequest,
+  AssociateBillOfMaterialsTemplateRequest,
   BillOfMaterialsDetail,
   BillOfMaterialsRestoreConflictResponse,
   CreateBillOfMaterialsRequest,
@@ -122,28 +123,36 @@ export async function restoreBillOfMaterials(
   return billOfMaterialsDetailSchema.parse(body)
 }
 
-export async function associateBillOfMaterialsTemplateProduct(
+export async function associateBillOfMaterialsTemplate(
   token: string,
   billOfMaterialsId: string,
-  payload: AssociateBillOfMaterialsTemplateProductRequest,
+  payload: AssociateBillOfMaterialsTemplateRequest,
 ): Promise<BillOfMaterialsDetail> {
+  const isVariant = typeof payload.productVariantId === 'string'
+  const destination = isVariant ? 'product-variant' : 'product'
+  const requestBody = isVariant
+    ? associateBillOfMaterialsTemplateProductVariantRequestSchema.parse(payload)
+    : associateBillOfMaterialsTemplateProductRequestSchema.parse(payload)
   const response = await fetch(
-    resolveApiUrl(`/bills-of-materials/${billOfMaterialsId}/product`),
+    resolveApiUrl(`/bills-of-materials/${billOfMaterialsId}/${destination}`),
     {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(
-        associateBillOfMaterialsTemplateProductRequestSchema.parse(payload),
-      ),
+      body: JSON.stringify(requestBody),
     },
   )
   const body = await response.json()
   if (!response.ok) {
     throw new Error(
-      getResponseErrorMessage(body, 'Unable to associate the Product.'),
+      getResponseErrorMessage(
+        body,
+        isVariant
+          ? 'Unable to associate the Product Variant.'
+          : 'Unable to associate the Product.',
+      ),
     )
   }
   return billOfMaterialsDetailSchema.parse(body)

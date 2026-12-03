@@ -1,5 +1,6 @@
 import Product from '#models/product'
 import ProductVariant from '#models/product_variant'
+import { isAvailableProduct } from '#modules/products/catalog_availability'
 import { lockProductIncludingDeleted } from '#modules/products/lock_product'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
@@ -68,7 +69,7 @@ export async function createProductVariant(
         return 'product-not-found'
       }
 
-      if (product.deletedAt || product.productStatus !== 'active') {
+      if (!isAvailableProduct(product)) {
         return 'product-unavailable'
       }
 

@@ -66,12 +66,14 @@ export function TemplateProductScope({
 
 export function TemplateProductPickerDialog({
   error,
+  isAssociating = false,
   onOpenChange,
   onSelect,
   open,
   token,
 }: {
   error?: Error | null
+  isAssociating?: boolean
   onOpenChange: (open: boolean) => void
   onSelect: (product: ProductSummary) => void
   open: boolean
@@ -104,6 +106,7 @@ export function TemplateProductPickerDialog({
           {productCandidates.candidates.map((product) => (
             <Button
               className="h-auto w-full justify-start py-3"
+              disabled={isAssociating}
               key={product.id}
               type="button"
               variant="outline"

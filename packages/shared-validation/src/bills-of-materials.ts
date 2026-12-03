@@ -6,6 +6,7 @@ import {
   type BillOfMaterialsRestoreConflictResponse,
   type BillOfMaterialsSummary,
   type AssociateBillOfMaterialsTemplateProductRequest,
+  type AssociateBillOfMaterialsTemplateProductVariantRequest,
   type ApplyBillOfMaterialsTemplateRequest,
   type CreateBillOfMaterialsLineRequest,
   type CreateBillOfMaterialsImplementationRequest,
@@ -76,6 +77,11 @@ const billOfMaterialsProductReferenceSchema = z.object({
   name: z.string().min(1),
   availability: billOfMaterialsReferenceAvailabilitySchema,
 })
+
+const billOfMaterialsProductVariantReferenceSchema =
+  billOfMaterialsProductReferenceSchema.extend({
+    product: billOfMaterialsProductReferenceSchema,
+  })
 
 const billOfMaterialsProductionOrderReferenceSchema = z.object({
   number: productionOrderNumberSchema,
@@ -157,11 +163,12 @@ export const billOfMaterialsSummarySchema = z.object({
   name: billOfMaterialsNameSchema,
   description: z.string().nullable(),
   product: billOfMaterialsProductReferenceSchema.nullable(),
+  productVariant: billOfMaterialsProductVariantReferenceSchema.nullable(),
   productionOrder: billOfMaterialsProductionOrderReferenceSchema.nullable(),
   origin: billOfMaterialsOriginReferenceSchema.nullable(),
   deletedAt: z.string().datetime({ offset: true }).nullable(),
   descendantCount: z.number().int().nonnegative(),
-  readOnlyReason: z.enum(['bom-deleted', 'product-deleted']).nullable(),
+  readOnlyReason: z.enum(['bom-deleted', 'product-deleted', 'product-variant-deleted']).nullable(),
   lineCount: z.number().int().nonnegative(),
   verifiedLineCount: z.number().int().nonnegative(),
   attentionCount: z.number().int().nonnegative(),
@@ -320,7 +327,13 @@ export const updateBillOfMaterialsRequestSchema = z
 
 export const associateBillOfMaterialsTemplateProductRequestSchema = z.object({
   productId: z.string().regex(/^P-[A-Z2-9]{6}$/),
+  productVariantId: z.never().optional(),
 }) satisfies z.ZodType<AssociateBillOfMaterialsTemplateProductRequest>
+
+export const associateBillOfMaterialsTemplateProductVariantRequestSchema = z.object({
+  productVariantId: z.string().regex(/^PV-[A-Z2-9]{6}$/),
+  productId: z.never().optional(),
+}) satisfies z.ZodType<AssociateBillOfMaterialsTemplateProductVariantRequest>
 
 export const applyBillOfMaterialsTemplateRequestSchema = z.object({
   name: billOfMaterialsNameSchema,

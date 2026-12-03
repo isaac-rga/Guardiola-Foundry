@@ -30,8 +30,8 @@ import {
   useDeleteBillOfMaterials,
   useRestoreBillOfMaterials,
 } from './api/bills-of-materials'
+import { BillOfMaterialsActions } from './components/bill-of-materials-actions'
 import { BillOfMaterialsMutationDialog } from './components/bill-of-materials-mutation-dialog'
-import { AssociateTemplateProductButton } from './components/associate-template-product-button'
 import {
   CatalogEmptyState,
   CatalogFilters,
@@ -260,6 +260,19 @@ export function BillsOfMaterialsCatalogPage({
                           )}{' '}
                           · {billOfMaterials.productionOrder.name}
                         </Link>
+                      ) : billOfMaterials.productVariant ? (
+                        <div className="space-y-1">
+                          <p className="font-medium">
+                            {billOfMaterials.productVariant.name}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Product Variant · {billOfMaterials.productVariant.id}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {billOfMaterials.productVariant.product.name} ·{' '}
+                            {billOfMaterials.productVariant.product.id}
+                          </p>
+                        </div>
                       ) : billOfMaterials.product ? (
                         <div className="space-y-1">
                           <p>
@@ -334,13 +347,14 @@ export function BillsOfMaterialsCatalogPage({
                       ) : null}
                     </TableCell>
                     <TableCell className="text-right align-top">
-                      <AssociateTemplateProductButton
+                      <BillOfMaterialsActions
                         billOfMaterialsId={billOfMaterials.id}
                         billOfMaterialsName={billOfMaterials.name}
-                        canAssociateProduct={
+                        canAssociateTemplate={
                           !billOfMaterials.deletedAt &&
                           billOfMaterials.kind === 'template' &&
-                          billOfMaterials.product === null
+                          billOfMaterials.product === null &&
+                          billOfMaterials.productVariant === null
                         }
                         token={session.token}
                         isAdmin={isAdmin}

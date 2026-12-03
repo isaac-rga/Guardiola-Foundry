@@ -132,7 +132,7 @@ async function resolveTemplateProductId(
   if (productSlot.status === 'occupied') {
     throw new BillOfMaterialsProductConflictError(productSlot.conflictingTemplate)
   }
-  return productSlot.product.id
+  return productSlot.destinationId
 }
 
 export class BillOfMaterialsValidationError extends Error {

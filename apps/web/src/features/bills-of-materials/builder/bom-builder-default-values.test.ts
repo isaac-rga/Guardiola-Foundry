@@ -48,6 +48,7 @@ function billOfMaterials(
     name: 'Celeste Gown Template',
     description: 'Construction reference',
     product,
+    productVariant: null,
     productionOrder: null,
     origin: null,
     deletedAt: null,

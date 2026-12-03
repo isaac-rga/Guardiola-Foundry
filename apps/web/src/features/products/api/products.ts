@@ -40,11 +40,16 @@ export function useProductDetail(token: string, productId: string) {
   })
 }
 
-export function useProductList(token: string, filters?: ListProductsQuery) {
+export function useProductList(
+  token: string,
+  filters?: ListProductsQuery,
+  enabled = true,
+) {
   return useQuery({
     queryKey: productListQueryKey(filters),
     queryFn: () =>
       filters ? listProducts(token, filters) : listProducts(token),
+    enabled,
     placeholderData: keepPreviousData,
   })
 }

@@ -6,7 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import type {
-  AssociateBillOfMaterialsTemplateProductRequest,
+  AssociateBillOfMaterialsTemplateRequest,
   BillOfMaterialsSummary,
   CreateBillOfMaterialsRequest,
   DeriveBillOfMaterialsTemplateRequest,
@@ -15,12 +15,13 @@ import type {
   UpdateBillOfMaterialsRequest,
 } from '@guardiola-foundry/shared-types'
 
-import { listProducts } from '@/features/products/api/endpoints'
+import { useProductVariants } from '@/features/products/api/product-variants'
+import { useProductList } from '@/features/products/api/products'
 import { invalidateProductionOrderDetail } from '@/features/production-orders/api/queries'
 import { billsOfMaterialsQueryKey } from './bills-of-materials-query-key'
 import {
   BillOfMaterialsRequestError,
-  associateBillOfMaterialsTemplateProduct,
+  associateBillOfMaterialsTemplate,
   createBillOfMaterials,
   deleteBillOfMaterials,
   deriveBillOfMaterialsTemplate,
@@ -30,9 +31,9 @@ import {
   updateBillOfMaterials,
 } from './endpoints'
 
-const templateProductCandidatesQueryKey = [
-  'bills-of-materials',
-  'template-product-candidates',
+const templateSlotOccupancyQueryKey = [
+  ...billsOfMaterialsQueryKey,
+  'template-slot-occupancy',
 ] as const
 
 export function useBillsOfMaterials(
@@ -184,58 +185,84 @@ export function useDeriveBillOfMaterialsTemplate(
 }
 
 export function useTemplateProductCandidates(token: string, enabled: boolean) {
-  const query = useQuery({
-    queryKey: templateProductCandidatesQueryKey,
+  const products = useProductList(token, undefined, enabled)
+  const occupancy = useQuery({
+    queryKey: templateSlotOccupancyQueryKey,
     enabled,
     queryFn: async () => {
-      const [productsResponse, billsOfMaterialsResponse] = await Promise.all([
-        listProducts(token),
-        listBillsOfMaterials(token),
-      ])
-      const occupiedProductIds = new Set(
-        billsOfMaterialsResponse.billsOfMaterials.flatMap((billOfMaterials) =>
-          billOfMaterials.kind === 'template' && billOfMaterials.product
-            ? [billOfMaterials.product.id]
-            : [],
-        ),
-      )
+      const { billsOfMaterials } = await listBillsOfMaterials(token)
+      const occupiedProductIds = new Set<string>()
+      const occupiedVariantIds = new Set<string>()
+      for (const template of billsOfMaterials) {
+        if (template.kind !== 'template') continue
+        if (template.product) occupiedProductIds.add(template.product.id)
+        if (template.productVariant) {
+          occupiedVariantIds.add(template.productVariant.id)
+        }
+      }
 
-      return productsResponse.products.filter(
-        (product): product is ProductSummary =>
-          product.productStatus === 'active' &&
-          !product.deletedAt &&
-          !occupiedProductIds.has(product.id),
-      )
+      return { occupiedProductIds, occupiedVariantIds }
     },
   })
+  const activeProducts =
+    enabled && occupancy.data
+      ? (products.data?.products.filter(
+          (product): product is ProductSummary =>
+            product.productStatus === 'active' && !product.deletedAt,
+        ) ?? [])
+      : []
 
   return {
-    candidates: query.data ?? [],
-    isLoading: query.isLoading,
-    loadError: query.error,
+    candidates: activeProducts.filter(
+      (product) => !occupancy.data?.occupiedProductIds.has(product.id),
+    ),
+    activeProducts,
+    occupiedVariantIds: occupancy.data?.occupiedVariantIds,
+    isLoading: products.isLoading || occupancy.isLoading,
+    loadError: products.error ?? occupancy.error,
   }
 }
 
-export function useAssociateBillOfMaterialsTemplateProduct(
+export function useTemplateProductVariantCandidates(
+  token: string,
+  productId: string,
+  occupiedVariantIds: ReadonlySet<string> | undefined,
+) {
+  const variants = useProductVariants(
+    token,
+    productId,
+    Boolean(productId),
+    false,
+  )
+  return {
+    candidates: variants.variants.filter(
+      (variant) =>
+        variant.status === 'active' &&
+        !variant.deletedAt &&
+        !occupiedVariantIds?.has(variant.id),
+    ),
+    isLoading: variants.isLoading,
+    loadError: variants.loadError,
+  }
+}
+
+export function useAssociateBillOfMaterialsTemplate(
   token: string,
   billOfMaterialsId: string,
 ) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
-    mutationFn: (payload: AssociateBillOfMaterialsTemplateProductRequest) =>
-      associateBillOfMaterialsTemplateProduct(
-        token,
-        billOfMaterialsId,
-        payload,
-      ),
+    mutationFn: (payload: AssociateBillOfMaterialsTemplateRequest) =>
+      associateBillOfMaterialsTemplate(token, billOfMaterialsId, payload),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: billsOfMaterialsQueryKey }),
   })
 
   return {
-    associateProduct: mutation.mutateAsync,
+    associateTemplate: mutation.mutateAsync,
     isAssociating: mutation.isPending,
     associationError: mutation.error,
+    reset: mutation.reset,
   }
 }
 

@@ -197,6 +197,9 @@ export function BomBuilderPage({
     ProductSummary,
     'id' | 'name'
   > | null>(derivationSource?.product ?? null)
+  const productVariant = existing?.productVariant
+  const templateAssociation =
+    productVariant ?? existing?.product ?? selectedProduct
   const dragHandleIndex = useRef<number | null>(null)
   const draggedIndex = useRef<number | null>(null)
   const { blocker, discardDraft, isSaving, saveError, submit } =
@@ -386,11 +389,9 @@ export function BomBuilderPage({
               <p className="mt-2 text-sm text-muted-foreground">
                 {context.kind === 'implementation'
                   ? 'BOM Implementation'
-                  : existing?.product
-                    ? `BOM Template · ${existing.product.name} · ${existing.product.id}`
-                    : selectedProduct
-                      ? `BOM Template · ${selectedProduct.name} · ${selectedProduct.id}`
-                      : 'BOM Template · No Product association'}
+                  : templateAssociation
+                    ? `BOM Template · ${templateAssociation.name} · ${templateAssociation.id}`
+                    : 'BOM Template · No Product association'}
               </p>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -421,14 +422,22 @@ export function BomBuilderPage({
               ) : (
                 <div className="rounded-xl border bg-muted/20 p-4">
                   <p className="text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-                    Assigned Product
+                    {productVariant
+                      ? 'Assigned Product Variant'
+                      : 'Assigned Product'}
                   </p>
                   <p className="mt-2 font-medium">
-                    {existing?.product?.name ?? 'No Product association'}
+                    {templateAssociation?.name ?? 'No Product association'}
                   </p>
-                  {existing?.product ? (
+                  {templateAssociation ? (
                     <p className="text-xs text-muted-foreground">
-                      {existing.product.id} · Fixed for this Template
+                      {templateAssociation.id} · Fixed for this Template
+                    </p>
+                  ) : null}
+                  {productVariant ? (
+                    <p className="text-xs text-muted-foreground">
+                      {productVariant.product.name} ·{' '}
+                      {productVariant.product.id}
                     </p>
                   ) : null}
                 </div>
@@ -1027,6 +1036,8 @@ function readOnlyReasonMessage(
     return 'This Bill of Materials is deleted. Restore it before editing.'
   if (reason === 'product-deleted')
     return 'The assigned Product is deleted. Restore it before editing this Bill of Materials.'
+  if (reason === 'product-variant-deleted')
+    return 'The assigned Product Variant is deleted. Restore it before editing this Bill of Materials.'
   return null
 }
 

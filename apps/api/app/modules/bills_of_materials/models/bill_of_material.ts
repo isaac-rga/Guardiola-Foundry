@@ -1,5 +1,6 @@
 import User from '#models/user'
 import Product from '#models/product'
+import ProductVariant from '#models/product_variant'
 import ProductionOrder from '#modules/production_orders/models/production_order'
 import { SoftDelete } from '#mixins/soft_delete'
 import BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
@@ -33,6 +34,9 @@ export default class BillOfMaterial extends compose(BaseModel, SoftDelete) {
   @column({ columnName: 'product_id' })
   declare productId: number | null
 
+  @column({ columnName: 'product_variant_id' })
+  declare productVariantId: number | null
+
   @column({ columnName: 'production_order_id' })
   declare productionOrderId: number | null
 
@@ -50,6 +54,9 @@ export default class BillOfMaterial extends compose(BaseModel, SoftDelete) {
 
   @belongsTo(() => Product, { foreignKey: 'productId' })
   declare product: BelongsTo<typeof Product>
+
+  @belongsTo(() => ProductVariant, { foreignKey: 'productVariantId' })
+  declare productVariant: BelongsTo<typeof ProductVariant>
 
   @belongsTo(() => ProductionOrder, { foreignKey: 'productionOrderId' })
   declare productionOrder: BelongsTo<typeof ProductionOrder>

@@ -1,6 +1,7 @@
 import Material from '#models/material'
 import MaterialSource from '#models/material_source'
 import Product from '#models/product'
+import ProductVariant from '#models/product_variant'
 import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import type BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
 import PatternSet from '#modules/pattern_sets/models/pattern_set'
@@ -10,9 +11,15 @@ import {
   serializeBillOfMaterialsLine,
   type BillOfMaterialsLineReferenceIds,
 } from '#modules/bills_of_materials/services/bill_of_materials_line_serializer'
+import {
+  isAvailableProduct,
+  isAvailableProductVariant,
+} from '#modules/products/catalog_availability'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type {
   BillOfMaterialsDetail,
+  BillOfMaterialsProductReference,
+  BillOfMaterialsProductVariantReference,
   BillOfMaterialsSummary,
   BillsOfMaterialsCatalogSummary,
   ListBillsOfMaterialsQuery,
@@ -25,6 +32,10 @@ export async function listBillsOfMaterials(
   const query = BillOfMaterial.query()
     .preload('createdBy')
     .preload('product', (productQuery) => Product.includeDeleted(productQuery))
+    .preload('productVariant', (variantQuery) => {
+      ProductVariant.includeDeleted(variantQuery)
+      variantQuery.preload('product', (productQuery) => Product.includeDeleted(productQuery))
+    })
     .preload('productionOrder')
     .preload('origin', (originQuery) => BillOfMaterial.includeDeleted(originQuery))
     .preload('lines', (linesQuery) => {
@@ -84,7 +95,7 @@ function serializeBillOfMaterials(
   billOfMaterials: BillOfMaterial,
   descendantCount: number
 ): BillOfMaterialsSummary {
-  const { product, productionOrder } = billOfMaterials
+  const { product, productVariant, productionOrder } = billOfMaterials
   const costProjection = calculateBomCostProjection(billOfMaterials.lines)
 
   return {
@@ -92,16 +103,8 @@ function serializeBillOfMaterials(
     kind: billOfMaterials.kind,
     name: billOfMaterials.name,
     description: billOfMaterials.description,
-    product: !product
-      ? null
-      : {
-          id: product.publicId,
-          name: product.name,
-          availability:
-            product.deletedAt === null && product.productStatus === 'active'
-              ? 'available'
-              : 'unavailable',
-        },
+    product: product ? serializeProductReference(product) : null,
+    productVariant: productVariant ? serializeProductVariantReference(productVariant) : null,
     productionOrder: productionOrder
       ? { number: productionOrder.id, name: productionOrder.name }
       : null,
@@ -116,7 +119,7 @@ function serializeBillOfMaterials(
           },
     deletedAt: billOfMaterials.deletedAt?.toISO() ?? null,
     descendantCount,
-    readOnlyReason: resolveReadOnlyReason(billOfMaterials, product),
+    readOnlyReason: resolveReadOnlyReason(billOfMaterials),
     lineCount: billOfMaterials.lines.length,
     verifiedLineCount: billOfMaterials.lines.filter((line) => line.verifiedAt !== null).length,
     attentionCount: billOfMaterials.lines.filter(
@@ -129,6 +132,25 @@ function serializeBillOfMaterials(
     },
     createdAt: billOfMaterials.createdAt.toISO()!,
     updatedAt: billOfMaterials.updatedAt.toISO()!,
+  }
+}
+
+function serializeProductReference(product: Product): BillOfMaterialsProductReference {
+  return {
+    id: product.publicId,
+    name: product.name,
+    availability: isAvailableProduct(product) ? 'available' : 'unavailable',
+  }
+}
+
+function serializeProductVariantReference(
+  variant: ProductVariant
+): BillOfMaterialsProductVariantReference {
+  return {
+    id: variant.publicId,
+    name: variant.name,
+    availability: isAvailableProductVariant(variant, variant.product) ? 'available' : 'unavailable',
+    product: serializeProductReference(variant.product),
   }
 }
 
@@ -158,6 +180,10 @@ function matchesCatalogFilters(
     billOfMaterials.id,
     billOfMaterials.product?.name,
     billOfMaterials.product?.id,
+    billOfMaterials.productVariant?.name,
+    billOfMaterials.productVariant?.id,
+    billOfMaterials.productVariant?.product.name,
+    billOfMaterials.productVariant?.product.id,
     billOfMaterials.productionOrder?.name,
     billOfMaterials.productionOrder?.number.toString().padStart(5, '0'),
     billOfMaterials.origin?.name,
@@ -175,11 +201,13 @@ function normalizeCatalogSearch(value: string) {
 }
 
 function resolveReadOnlyReason(
-  billOfMaterials: BillOfMaterial,
-  product: Product | undefined
+  billOfMaterials: BillOfMaterial
 ): BillOfMaterialsSummary['readOnlyReason'] {
   if (billOfMaterials.deletedAt) return 'bom-deleted'
-  if (product?.deletedAt) return 'product-deleted'
+  if (billOfMaterials.productVariant?.deletedAt) return 'product-variant-deleted'
+  if (billOfMaterials.product?.deletedAt || billOfMaterials.productVariant?.product.deletedAt) {
+    return 'product-deleted'
+  }
   return null
 }
 
@@ -239,6 +267,10 @@ async function loadBillOfMaterials(
     .where('publicId', publicId)
     .preload('createdBy')
     .preload('product', (productQuery) => Product.includeDeleted(productQuery))
+    .preload('productVariant', (variantQuery) => {
+      ProductVariant.includeDeleted(variantQuery)
+      variantQuery.preload('product', (productQuery) => Product.includeDeleted(productQuery))
+    })
     .preload('productionOrder')
     .preload('origin', (originQuery) => BillOfMaterial.includeDeleted(originQuery))
     .preload('lines', (lines) => {

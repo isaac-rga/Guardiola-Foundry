@@ -58,7 +58,7 @@ export class BillOfMaterialsLineSchema extends BaseModel {
 }
 
 export class BillsOfMaterialSchema extends BaseModel {
-  static $columns = ['createdAt', 'createdByUserId', 'deletedAt', 'description', 'id', 'kind', 'name', 'originBillOfMaterialsId', 'productId', 'productionOrderId', 'publicId', 'updatedAt'] as const
+  static $columns = ['createdAt', 'createdByUserId', 'deletedAt', 'description', 'id', 'kind', 'name', 'originBillOfMaterialsId', 'productId', 'productVariantId', 'productionOrderId', 'publicId', 'updatedAt'] as const
   $columns = BillsOfMaterialSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
@@ -78,6 +78,8 @@ export class BillsOfMaterialSchema extends BaseModel {
   declare originBillOfMaterialsId: number | null
   @column()
   declare productId: number | null
+  @column()
+  declare productVariantId: number | null
   @column()
   declare productionOrderId: number | null
   @column()

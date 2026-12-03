@@ -110,7 +110,8 @@ export function CatalogFilters({
       onClearAll={onClearAll}
       search={{
         label: 'Search Bills of Materials',
-        placeholder: 'Search name, ID, Product, Production Order, or origin',
+        placeholder:
+          'Search name, ID, Product, Variant, Production Order, or origin',
         value: filters.search ?? '',
         onChange: onSearchChange,
       }}

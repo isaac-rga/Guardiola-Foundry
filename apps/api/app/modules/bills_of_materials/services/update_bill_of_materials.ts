@@ -1,5 +1,4 @@
 import Material from '#models/material'
-import Product from '#models/product'
 import {
   BillOfMaterialsUpdateValidationError,
   planBillOfMaterialsLineReplacement,
@@ -8,7 +7,9 @@ import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import BillOfMaterialLine from '#modules/bills_of_materials/models/bill_of_material_line'
 import { generateBillOfMaterialsLineId } from '#modules/bills_of_materials/services/create_bill_of_materials'
 import { loadBillOfMaterialsDetail } from '#modules/bills_of_materials/services/read_bills_of_materials'
+import { lockTemplateProductVariant } from '#modules/bills_of_materials/services/template_product_slot'
 import PatternSet from '#modules/pattern_sets/models/pattern_set'
+import { lockProductIncludingDeleted } from '#modules/products/lock_product'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type {
@@ -155,18 +156,23 @@ async function assertRelatedStructureIsEditable(
   billOfMaterials: BillOfMaterial,
   trx: TransactionClientContract
 ) {
-  if (billOfMaterials.productId !== null) {
-    const productQuery = Product.query({ client: trx })
-      .where('id', billOfMaterials.productId)
-      .forUpdate()
-    Product.includeDeleted(productQuery)
-    const product = await productQuery.firstOrFail()
-    if (product.deletedAt) {
-      throw new BillOfMaterialsUpdateValidationError(
-        'updatedAt',
-        'Restore the assigned Product before editing this Bill of Materials.'
-      )
-    }
+  const { productId, productVariantId } = billOfMaterials
+  const linkedVariant =
+    productVariantId === null ? null : await lockTemplateProductVariant(productVariantId, trx)
+  if (productVariantId !== null && (!linkedVariant || linkedVariant.variant.deletedAt)) {
+    throw new BillOfMaterialsUpdateValidationError(
+      'updatedAt',
+      'Restore the assigned Product Variant before editing this Bill of Materials.'
+    )
+  }
+
+  const product =
+    productId === null ? linkedVariant?.product : await lockProductIncludingDeleted(productId, trx)
+  if (product?.deletedAt) {
+    throw new BillOfMaterialsUpdateValidationError(
+      'updatedAt',
+      'Restore the assigned Product before editing this Bill of Materials.'
+    )
   }
 }
 

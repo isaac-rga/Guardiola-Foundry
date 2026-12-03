@@ -6,6 +6,7 @@ export type BillOfMaterialsReferenceAvailability = 'available' | 'unavailable'
 export type BillOfMaterialsReadOnlyReason =
   | 'bom-deleted'
   | 'product-deleted'
+  | 'product-variant-deleted'
   | null
 
 export interface BillOfMaterialsUserReference {
@@ -17,6 +18,13 @@ export interface BillOfMaterialsProductReference {
   id: string
   name: string
   availability: BillOfMaterialsReferenceAvailability
+}
+
+export interface BillOfMaterialsProductVariantReference {
+  id: string
+  name: string
+  availability: BillOfMaterialsReferenceAvailability
+  product: BillOfMaterialsProductReference
 }
 
 export interface BillOfMaterialsProductionOrderReference {
@@ -45,6 +53,7 @@ export interface BillOfMaterialsSummary {
   name: string
   description: string | null
   product: BillOfMaterialsProductReference | null
+  productVariant: BillOfMaterialsProductVariantReference | null
   productionOrder: BillOfMaterialsProductionOrderReference | null
   origin: BillOfMaterialsOriginReference | null
   deletedAt: string | null
@@ -195,7 +204,17 @@ export interface UpdateBillOfMaterialsRequest {
 
 export interface AssociateBillOfMaterialsTemplateProductRequest {
   productId: string
+  productVariantId?: never
 }
+
+export interface AssociateBillOfMaterialsTemplateProductVariantRequest {
+  productVariantId: string
+  productId?: never
+}
+
+export type AssociateBillOfMaterialsTemplateRequest =
+  | AssociateBillOfMaterialsTemplateProductRequest
+  | AssociateBillOfMaterialsTemplateProductVariantRequest
 
 export interface ApplyBillOfMaterialsTemplateRequest {
   name: string
