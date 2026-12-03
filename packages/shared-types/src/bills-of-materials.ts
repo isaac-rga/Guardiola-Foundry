@@ -4,6 +4,7 @@ export const BOM_LINE_CONSTRUCTION_PIECE_MAX_LENGTH = 255
 export type BillOfMaterialsKind = 'template' | 'implementation'
 export type BillOfMaterialsReferenceAvailability = 'available' | 'unavailable'
 export type BillOfMaterialsReadOnlyReason =
+  | 'production-order-archived'
   | 'bom-deleted'
   | 'product-deleted'
   | 'product-variant-deleted'

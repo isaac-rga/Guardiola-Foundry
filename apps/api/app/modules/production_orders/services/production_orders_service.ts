@@ -1,4 +1,9 @@
-import { findCurrentOrderImplementation } from '#modules/bills_of_materials/services/implementation_order_slot'
+import {
+  findCurrentOrderImplementation,
+  restoreLatestOrderImplementation,
+} from '#modules/bills_of_materials/services/implementation_order_slot'
+import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import ProductionOrder from '#modules/production_orders/models/production_order'
 import type {
   ProductionOrder as ProductionOrderResponse,
@@ -7,14 +12,22 @@ import type {
 } from '@guardiola-foundry/shared-types'
 import { productionOrderNumberSchema } from '@guardiola-foundry/shared-validation'
 
-export async function listProductionOrders() {
-  const orders = await ProductionOrder.query().orderBy('id', 'desc')
+export async function listProductionOrders(archived: boolean) {
+  const orders = await ProductionOrder.query().where('archived', archived).orderBy('id', 'desc')
   return orders.map(serializeProductionOrder)
 }
 
 export async function getProductionOrder(number: number): Promise<ProductionOrderDetail | null> {
-  const order = await findProductionOrder(number)
-  return order ? serializeProductionOrderDetail(order) : null
+  const result = productionOrderNumberSchema.safeParse(number)
+  if (!result.success) return null
+  // Read the order and its BOM from one snapshot while unarchive can change both.
+  return db.transaction(
+    async (trx) => {
+      const order = await ProductionOrder.find(result.data, { client: trx })
+      return order ? serializeProductionOrderDetail(order, trx) : null
+    },
+    { isolationLevel: 'repeatable read' }
+  )
 }
 
 export async function createProductionOrder(payload: SaveProductionOrderRequest) {
@@ -26,17 +39,54 @@ export async function createProductionOrder(payload: SaveProductionOrderRequest)
 }
 
 export async function updateProductionOrder(number: number, payload: SaveProductionOrderRequest) {
-  const order = await findProductionOrder(number)
-  if (!order) return null
+  return db.transaction(async (trx) => {
+    const order = await lockOrderInState(number, false, trx)
+    if (!order) return null
 
-  order.merge({ name: payload.name, storeReference: payload.storeReference || null })
-  await order.save()
-  return serializeProductionOrderDetail(order)
+    order.merge({ name: payload.name, storeReference: payload.storeReference || null })
+    await order.save()
+    return serializeProductionOrderDetail(order, trx)
+  })
 }
 
-async function findProductionOrder(number: number) {
+export async function archiveProductionOrder(number: number) {
+  return db.transaction(async (trx) => {
+    const order = await lockOrderInState(number, false, trx)
+    if (!order) return null
+    order.archived = true
+    await order.save()
+    return serializeProductionOrderDetail(order, trx)
+  })
+}
+
+export async function unarchiveProductionOrder(number: number) {
+  return db.transaction(async (trx) => {
+    const order = await lockOrderInState(number, true, trx)
+    if (!order) return null
+    order.archived = false
+    await order.save()
+    const detail = await serializeProductionOrderDetail(order, trx)
+    const recoveredImplementation = detail.currentImplementation
+      ? null
+      : await restoreLatestOrderImplementation(order.id, trx)
+    return {
+      order: {
+        ...detail,
+        currentImplementation: detail.currentImplementation ?? recoveredImplementation,
+      },
+      recoveredImplementation,
+    }
+  })
+}
+
+async function lockOrderInState(number: number, archived: boolean, trx: TransactionClientContract) {
   const result = productionOrderNumberSchema.safeParse(number)
-  return result.success ? ProductionOrder.find(result.data) : null
+  if (!result.success) return null
+  return ProductionOrder.query({ client: trx })
+    .where('id', result.data)
+    .where('archived', archived)
+    .forUpdate()
+    .first()
 }
 
 function serializeProductionOrder(order: ProductionOrder): ProductionOrderResponse {
@@ -44,10 +94,12 @@ function serializeProductionOrder(order: ProductionOrder): ProductionOrderRespon
 }
 
 async function serializeProductionOrderDetail(
-  order: ProductionOrder
+  order: ProductionOrder,
+  trx: TransactionClientContract
 ): Promise<ProductionOrderDetail> {
   return {
     ...serializeProductionOrder(order),
-    currentImplementation: await findCurrentOrderImplementation(order.id),
+    archived: order.archived,
+    currentImplementation: await findCurrentOrderImplementation(order.id, trx),
   }
 }

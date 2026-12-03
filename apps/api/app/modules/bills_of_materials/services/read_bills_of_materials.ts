@@ -203,6 +203,7 @@ function normalizeCatalogSearch(value: string) {
 function resolveReadOnlyReason(
   billOfMaterials: BillOfMaterial
 ): BillOfMaterialsSummary['readOnlyReason'] {
+  if (billOfMaterials.productionOrder?.archived) return 'production-order-archived'
   if (billOfMaterials.deletedAt) return 'bom-deleted'
   if (billOfMaterials.productVariant?.deletedAt) return 'product-variant-deleted'
   if (billOfMaterials.product?.deletedAt || billOfMaterials.productVariant?.product.deletedAt) {

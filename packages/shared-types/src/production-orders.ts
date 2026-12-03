@@ -7,6 +7,7 @@ export interface ProductionOrder {
 }
 
 export interface ProductionOrderDetail extends ProductionOrder {
+  archived: boolean
   currentImplementation: BillOfMaterialsReference | null
 }
 

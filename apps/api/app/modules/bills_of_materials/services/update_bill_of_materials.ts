@@ -6,6 +6,7 @@ import { loadBillOfMaterialsDetail } from '#modules/bills_of_materials/services/
 import { lockTemplateProductVariant } from '#modules/bills_of_materials/services/template_product_slot'
 import { planRequestedBillOfMaterialsLines } from '#modules/bills_of_materials/services/plan_requested_bill_of_materials_lines'
 import { lockProductIncludingDeleted } from '#modules/products/lock_product'
+import { lockImplementationOwner } from '#modules/bills_of_materials/services/implementation_order_slot'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type {
@@ -20,6 +21,12 @@ export async function updateBillOfMaterials(
   payload: UpdateBillOfMaterialsRequest
 ): Promise<BillOfMaterialsDetail> {
   return db.transaction(async (trx) => {
+    const owner = await lockImplementationOwner(billOfMaterialsPublicId, trx)
+    if (owner?.archived)
+      throw new BillOfMaterialsUpdateValidationError(
+        'updatedAt',
+        'Unarchive the Production Order before editing its Bill of Materials.'
+      )
     const billOfMaterials = await BillOfMaterial.queryWithDeleted()
       .useTransaction(trx)
       .where('publicId', billOfMaterialsPublicId)

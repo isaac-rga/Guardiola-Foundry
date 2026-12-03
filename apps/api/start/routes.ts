@@ -75,6 +75,12 @@ router
     router
       .put('/production-orders/:orderNumber', [ProductionOrdersController, 'update'])
       .where('orderNumber', router.matchers.number())
+    router
+      .post('/production-orders/:orderNumber/archive', [ProductionOrdersController, 'archive'])
+      .where('orderNumber', router.matchers.number())
+    router
+      .post('/production-orders/:orderNumber/unarchive', [ProductionOrdersController, 'unarchive'])
+      .where('orderNumber', router.matchers.number())
     router.get('/bills-of-materials', [BillsOfMaterialsController, 'index'])
     router.get('/bills-of-materials/:billOfMaterialsId', [BillsOfMaterialsController, 'show'])
     router.post('/bills-of-materials', [BillsOfMaterialsController, 'store'])

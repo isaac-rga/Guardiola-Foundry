@@ -1062,6 +1062,8 @@ function resolveBuilderCapabilities(
 function readOnlyReasonMessage(
   reason: BillOfMaterialsDetail['readOnlyReason'],
 ) {
+  if (reason === 'production-order-archived')
+    return 'Unarchive the Production Order before editing its Bill of Materials.'
   if (reason === 'bom-deleted')
     return 'This Bill of Materials is deleted. Restore it before editing.'
   if (reason === 'product-deleted')

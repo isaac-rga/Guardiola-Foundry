@@ -170,7 +170,14 @@ export const billOfMaterialsSummarySchema = z.object({
   origin: billOfMaterialsOriginReferenceSchema.nullable(),
   deletedAt: z.string().datetime({ offset: true }).nullable(),
   descendantCount: z.number().int().nonnegative(),
-  readOnlyReason: z.enum(['bom-deleted', 'product-deleted', 'product-variant-deleted']).nullable(),
+  readOnlyReason: z
+    .enum([
+      'production-order-archived',
+      'bom-deleted',
+      'product-deleted',
+      'product-variant-deleted',
+    ])
+    .nullable(),
   lineCount: z.number().int().nonnegative(),
   verifiedLineCount: z.number().int().nonnegative(),
   attentionCount: z.number().int().nonnegative(),

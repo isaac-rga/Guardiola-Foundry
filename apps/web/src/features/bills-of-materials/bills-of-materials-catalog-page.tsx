@@ -359,7 +359,7 @@ export function BillsOfMaterialsCatalogPage({
                         token={session.token}
                         isAdmin={isAdmin}
                         isDeleted={billOfMaterials.deletedAt !== null}
-                        isReadOnly={billOfMaterials.readOnlyReason !== null}
+                        readOnlyReason={billOfMaterials.readOnlyReason}
                         onDelete={() => {
                           deletion.reset()
                           setPendingMutation({

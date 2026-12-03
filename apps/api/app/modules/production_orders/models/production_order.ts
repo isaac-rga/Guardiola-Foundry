@@ -5,6 +5,9 @@ export default class ProductionOrder extends BaseModel {
   declare id: number
 
   @column()
+  declare archived: boolean
+
+  @column()
   declare name: string
 
   @column()

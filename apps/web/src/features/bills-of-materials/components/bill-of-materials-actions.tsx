@@ -1,4 +1,7 @@
-import type { AssociateBillOfMaterialsTemplateRequest } from '@guardiola-foundry/shared-types'
+import type {
+  AssociateBillOfMaterialsTemplateRequest,
+  BillOfMaterialsReadOnlyReason,
+} from '@guardiola-foundry/shared-types'
 import { useRef, useState } from 'react'
 import { MoreHorizontalIcon } from 'lucide-react'
 
@@ -19,7 +22,7 @@ export function BillOfMaterialsActions({
   canAssociateTemplate,
   isAdmin,
   isDeleted,
-  isReadOnly,
+  readOnlyReason,
   onDelete,
   onEdit,
   onRestore,
@@ -31,7 +34,7 @@ export function BillOfMaterialsActions({
   canAssociateTemplate: boolean
   isAdmin: boolean
   isDeleted: boolean
-  isReadOnly: boolean
+  readOnlyReason: BillOfMaterialsReadOnlyReason
   onDelete: () => void
   onDeriveTemplate: () => void
   onEdit: () => void
@@ -79,7 +82,9 @@ export function BillOfMaterialsActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
           <DropdownMenuItem onSelect={onEdit}>
-            {isReadOnly ? 'View Bill of Materials' : 'Edit Bill of Materials'}
+            {readOnlyReason
+              ? 'View Bill of Materials'
+              : 'Edit Bill of Materials'}
           </DropdownMenuItem>
           {!isDeleted ? (
             <DropdownMenuItem onSelect={onDeriveTemplate}>
@@ -96,12 +101,14 @@ export function BillOfMaterialsActions({
               </DropdownMenuItem>
             </>
           ) : null}
-          {isDeleted && isAdmin ? (
+          {isDeleted &&
+          isAdmin &&
+          readOnlyReason !== 'production-order-archived' ? (
             <DropdownMenuItem onSelect={onRestore}>
               Restore Bill of Materials
             </DropdownMenuItem>
           ) : null}
-          {!isDeleted ? (
+          {!isDeleted && readOnlyReason !== 'production-order-archived' ? (
             <DropdownMenuItem onSelect={onDelete} variant="destructive">
               Delete Bill of Materials
             </DropdownMenuItem>

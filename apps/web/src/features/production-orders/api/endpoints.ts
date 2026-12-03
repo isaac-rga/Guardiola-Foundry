@@ -1,6 +1,7 @@
 import type { SaveProductionOrderRequest } from '@guardiola-foundry/shared-types'
 import {
   listProductionOrdersResponseSchema,
+  unarchiveProductionOrderResponseSchema,
   productionOrderSchema,
   productionOrderDetailSchema,
 } from '@guardiola-foundry/shared-validation'
@@ -13,10 +14,18 @@ import {
 
 const productionOrdersPath = '/production-orders'
 
-export async function listProductionOrders(token: string, signal: AbortSignal) {
-  const body = await requestProductionOrders(token, productionOrdersPath, {
-    signal,
-  })
+export async function listProductionOrders(
+  token: string,
+  signal: AbortSignal,
+  archived: boolean,
+) {
+  const body = await requestProductionOrders(
+    token,
+    archived ? `${productionOrdersPath}?archived=true` : productionOrdersPath,
+    {
+      signal,
+    },
+  )
   return listProductionOrdersResponseSchema.parse(body)
 }
 
@@ -46,6 +55,24 @@ export async function saveProductionOrder(
   return number === undefined
     ? productionOrderSchema.parse(body)
     : productionOrderDetailSchema.parse(body)
+}
+
+export async function changeProductionOrderArchive(
+  token: string,
+  number: string,
+  action: 'archive' | 'unarchive',
+) {
+  const body = await requestProductionOrders(
+    token,
+    `${productionOrdersPath}/${encodeURIComponent(number)}/${action}`,
+    { method: 'POST' },
+  )
+  return action === 'archive'
+    ? {
+        order: productionOrderDetailSchema.parse(body),
+        recoveredImplementation: null,
+      }
+    : unarchiveProductionOrderResponseSchema.parse(body)
 }
 
 async function requestProductionOrders(

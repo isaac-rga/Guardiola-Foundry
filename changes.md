@@ -1,39 +1,36 @@
-# Save a BOM Implementation as a Product or Product Variant
+# Archive a completed Production Order and resume work on the same order
 
-An Operator can save the construction from a Production Order’s current BOM Implementation as a named BOM Template. In the same operation, Foundry creates the catalog record that owns the Template. The action copies the last saved construction. Save any changes to the Implementation before you start. [Issue 06](.scratch/production-orders/issues/06-save-an-implementation-as-a-product-or-variant.md) · [Domain glossary](GLOSSARY.md)
+An Operator can select **Archive** when production is complete. Foundry keeps the Production Order Number and the current BOM Implementation for reference. Only an Admin can select **Unarchive** to resume work. Cancellation is a separate lifecycle action outside this change. [Issue 07](.scratch/production-orders/issues/07-archive-and-unarchive-completed-production-orders.md) · [Domain glossary](GLOSSARY.md)
 
-## Choose the catalog record
+## Consult a completed piece
 
-Open the Implementation and select **Save as product or variant**. Enter a Template name and choose its destination.
+Select **Archive** in the Actions column or on the order detail page. An Admin can also select **Unarchive** in the archived table. The row leaves the current list, and the result appears above the table. This action marks production as complete in Foundry and requires no reason. The order moves from the active list to **Archived orders**. Open it there to see the order and its Material Requirements. Existing orders start active when the migration adds the archive flag. [Production Orders list](apps/web/src/features/production-orders/production-orders-page.tsx) · [Archive migration](apps/api/database/migrations/1789957100000_archive_production_orders.ts)
 
-| Choice | Operator input | Catalog result | Direct owner of the Template |
-| --- | --- | --- | --- |
-| Product | New Product name | A Product with its initial `Base` Variant | New Product |
-| Variant | Existing active Product and new Variant name | A Product Variant under the selected Product | New Product Variant |
+The archived order is read-only. The API blocks order edits and changes to its BOM Implementation, including creation in an empty slot, updates, deletion, and manual restoration. The BOM builder displays the reason. The BOM catalog also hides Delete and Restore for Implementations that belong to the archived order. [Order and slot locks](apps/api/app/modules/bills_of_materials/services/implementation_order_slot.ts) · [BOM lifecycle](apps/api/app/modules/bills_of_materials/services/delete_and_restore_bill_of_materials.ts) · [Catalog actions](apps/web/src/features/bills-of-materials/components/bill-of-materials-actions.tsx)
 
-Select **Save to catalog**. On success, the dialog closes and the builder shows the Template name and its saved association. The client refreshes the BOM list and the relevant catalog list. On failure, the dialog keeps the entries and shows the error. [Builder entry point](apps/web/src/features/bills-of-materials/builder/bom-builder-page.tsx) · [Catalog dialog](apps/web/src/features/bills-of-materials/components/save-implementation-to-catalog.tsx) · [Query updates](apps/web/src/features/bills-of-materials/api/bills-of-materials.ts)
+## Resume work and identify the current BOM
 
-## Create the catalog record and copy the construction together
+When an Admin selects **Unarchive**, the API locks the archived order. It uses the following rules in order. Only Implementations owned by this Production Order are eligible. [Order service](apps/api/app/modules/production_orders/services/production_orders_service.ts) · [Implementation selection](apps/api/app/modules/bills_of_materials/services/implementation_order_slot.ts)
 
-The dialog sends the Template name and one catalog choice to `POST /bills-of-materials/{originId}/templates`. The shared request contract makes catalog creation and a direct association through the existing `productId` field mutually exclusive. Standalone Template derivation remains available through **Derive Template**. [Request types](packages/shared-types/src/bills-of-materials.ts) · [Request validation](packages/shared-validation/src/bills-of-materials.ts)
+| BOM state before Unarchive | Result on the active order |
+| --- | --- |
+| A current Implementation exists | Keep it, even if the order also has deleted Implementations. |
+| The slot is free and the order has deleted Implementations | Restore the one with the latest deletion time. If times match, use the highest internal BOM ID. |
+| The slot is free and the order has no deleted Implementation | Leave the slot free. |
 
-The derivation service locks the source BOM and its lines. It uses the existing catalog creation rules in the same database transaction. For a new Product, the service rejects a name already used by an active or inactive Product in the catalog. The comparison ignores case and surrounding spaces. For a Variant, the service checks the parent Product and rejects a duplicate Variant name under that Product. [Product creation](apps/api/app/modules/products/products_service.ts) · [Variant creation](apps/api/app/modules/products/product_variants_service.ts)
-
-The new Template records the source Implementation as its immediate BOM Origin. It gets its own lines, including pending Material Requirements. Later edits affect only the BOM being edited. If a line copy fails, the transaction rolls back the catalog record, the initial Variant when applicable, the Template, its association, and its lines. [Derivation service](apps/api/app/modules/bills_of_materials/services/derive_bill_of_materials_template.ts)
+The order update and BOM recovery commit in one transaction. A detail request reads both records from one database snapshot. A reader can therefore see the archived order before recovery or the active order with its recovered BOM. The detail page uses the API response to show the recovered BOM name and public ID only when recovery occurred. The client updates the order detail and invalidates the order lists and BOM queries. [Response contract](packages/shared-validation/src/production-orders.ts) · [Detail page](apps/web/src/features/production-orders/production-order-detail-page.tsx) · [Query updates](apps/web/src/features/production-orders/api/queries.ts)
 
 ## Architecture Views
 
-### UML — Domain relationships
-
-Each Template created by this action has one direct catalog owner. Each Product and each Product Variant can own at most one current Template directly.
+### UML — Production Order and its Implementations
 
 ```mermaid
 classDiagram
-  ProductionOrder "1" -- "0..1" BOMImplementation : current construction
-  BOMImplementation "1" <-- "0..*" BOMTemplate : BOM Origin for this action
-  Product "1" *-- "1..*" ProductVariant : owns
-  Product "0..1" -- "0..1" BOMTemplate : direct owner
-  ProductVariant "0..1" -- "0..1" BOMTemplate : direct owner
+  class ProductionOrder {
+    archived
+  }
+  ProductionOrder "1" -- "0..*" BOMImplementation : owns
+  note for ProductionOrder "At most one current Implementation. Archive retains it."
 ```
 
 ### C4 Level 3 — Web client
@@ -41,10 +38,14 @@ classDiagram
 ```mermaid
 flowchart LR
   subgraph Web[React web client]
-    Builder[BOM builder] -->|Open from a saved Implementation| Dialog[Catalog dialog]
+    List[Production Orders list] -->|Open order| Detail[Production Order detail]
+    Detail -->|Consult current BOM| Builder[BOM builder]
+    Catalog[BOM catalog] -->|View BOM| Builder
   end
-  Dialog -->|Load Products for Variant selection| Products[Products API]
-  Dialog -->|Submit Template name and catalog choice| BOM[BOM API]
+  List -->|List active or archived orders| Orders[Production Orders API]
+  Detail -->|Read, archive, or unarchive| Orders
+  Catalog -->|Read owner archive state| BOM[BOM API]
+  Builder -->|Read BOM and read-only reason| BOM
 ```
 
 ### C4 Level 3 — API
@@ -52,58 +53,62 @@ flowchart LR
 ```mermaid
 flowchart LR
   subgraph API[AdonisJS API]
-    Endpoint[Template derivation endpoint] --> Derive[BOM derivation service]
-    Derive -->|Create Product and Base| Products[Product service]
-    Derive -->|Create Variant under active Product| Variants[Product Variant service]
+    Controller[Production Orders controller] -->|Check role for unarchive and dispatch| Orders[Production Orders service]
+    Orders -->|Find current or recover latest deleted| Slot[Implementation order slot]
+    Writes[BOM write services] -->|Lock owner before changes| Slot
   end
-  Products --> DB[(PostgreSQL)]
-  Variants --> DB
-  Derive -->|Save Template and copied lines| DB
+  Slot --> DB[(PostgreSQL)]
+  Orders -->|Read or change archive state| DB
 ```
 
-### C4 Dynamic — Save the catalog record and Template
+### C4 Dynamic — Archive and unarchive
 
 ```mermaid
 sequenceDiagram
   actor Operator
+  actor Admin
   box Frontend
-    participant Dialog as Catalog dialog
+    participant Page as Production Order detail
   end
   box Backend
-    participant API as BOM API
-    participant Derive as Derivation service
-    participant Catalog as Selected catalog creation service
+    participant API as Production Orders controller
+    participant Orders as Production Orders service
+    participant Slot as Implementation order slot
     participant DB as PostgreSQL
   end
-  Operator->>Dialog: Choose destination and enter names
-  Dialog->>API: Submit catalog choice for saved Implementation
-  API->>Derive: Derive Template
-  Derive->>DB: Start transaction and lock source and lines
-  Derive->>Catalog: Create destination in this transaction
-  Catalog->>DB: Insert Product and Base, or insert Variant
-  Catalog-->>Derive: Return new owner
-  Derive->>DB: Insert Template with owner, BOM Origin, and copied lines
-  alt All writes succeed
-    Derive->>DB: Commit
-    API-->>Dialog: Return Template and catalog association
-  else A write fails
-    Derive->>DB: Roll back
-    API-->>Dialog: Return error
+  Operator->>Page: Select Archive
+  Page->>API: POST archive
+  API->>Orders: Archive active order
+  Orders->>DB: Lock order, set archive flag, and commit with current BOM retained
+  Orders-->>API: Archived order detail
+  API-->>Page: Show archived order
+  Admin->>Page: Select Unarchive
+  Page->>API: POST unarchive
+  API->>Orders: Unarchive after Admin check
+  Orders->>DB: Lock archived order and clear archive flag
+  Orders->>Slot: Find current Implementation
+  opt Slot is free
+    Orders->>Slot: Recover latest deleted Implementation if available
+    Slot->>DB: Select and lock candidate, then restore it if found
   end
+  Orders->>DB: Commit order and BOM changes together
+  Orders-->>API: Active order and optional recovered BOM reference
+  API-->>Page: Show result and identify any recovered BOM
 ```
 
-## Focused coverage
+## Focused Coverage
 
-The authenticated API tests check both direct owners, the initial `Base` Variant, the BOM Origin, and the copy of an incomplete line with a new ID. They also exercise an unavailable parent, a duplicate Variant name, and an invalid source. One test forces a line insert to fail after catalog creation and checks the database after rollback for both choices. [Catalog save tests](apps/api/tests/functional/bills_of_materials/save_as_catalog.spec.ts)
+- Authenticated API tests cover archive visibility, read-only access, role checks, retention of the current BOM, and a free slot with zero, one, or several deleted Implementations. One case deletes the oldest-created BOM last. Another sends detail requests during unarchive and checks that each response contains a consistent order and BOM. [Archive lifecycle tests](apps/api/tests/functional/production_orders/archiving.spec.ts)
+- Web tests exercise the Operator's Archive action and resulting controls, the Admin's recovery notice, and catalog access to current and deleted Implementations on archived orders. [Production Order route tests](apps/web/src/routes/-production-orders.test.tsx) · [BOM route tests](apps/web/src/routes/-bills-of-materials.test.tsx)
 
-The web tests select each destination through the builder, check the request, and confirm that the success message identifies the association returned by the API. [BOM route tests](apps/web/src/routes/-bills-of-materials.test.tsx)
-
-## Focused verification
+## Focused Verification
 
 | Check run during implementation | Result |
 | --- | --- |
-| API functional tests for catalog save, derivation, and ordinary catalog creation | 29 passed |
-| BOM route tests in jsdom | 48 passed |
-| Focused rerun after the request contract and helper name changed | 8 API tests and 4 web tests passed |
-| Affected TypeScript and lint checks | Passed |
-| `git diff --check` | Passed |
+| Selected API functional tests | 25 passed |
+| Production Order and BOM web route suites | 54 passed |
+| Type checks for the API, web client, shared types, and shared validation | All four passed |
+| Changed-file lint and `git diff --check` | Passed |
+| Local development migration status | Archive migration applied in batch 27 |
+
+The full `pnpm quality` gate remains for the human reviewer and CI.

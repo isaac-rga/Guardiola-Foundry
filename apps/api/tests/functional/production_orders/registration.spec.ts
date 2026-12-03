@@ -28,7 +28,7 @@ test.group('Production Order registration', () => {
       .get(`/production-orders/${number}`)
       .header('Authorization', authorization)
     detail.assertStatus(200)
-    detail.assertBody({ ...order, currentImplementation: null })
+    detail.assertBody({ ...order, archived: false, currentImplementation: null })
   })
 
   test('edits name and reference without changing the generated number', async ({ client }) => {
@@ -48,17 +48,22 @@ test.group('Production Order registration', () => {
       .json({ number: number + 1, name: 'Silk overskirt', storeReference: 'Maya Torres' })
     const order = { number, name: 'Silk overskirt', storeReference: 'Maya Torres' }
     updated.assertStatus(200)
-    updated.assertBody({ ...order, currentImplementation: null })
+    updated.assertBody({ ...order, archived: false, currentImplementation: null })
     const detail = await client.get(path).header('Authorization', authorization)
     detail.assertStatus(200)
-    detail.assertBody({ ...order, currentImplementation: null })
+    detail.assertBody({ ...order, archived: false, currentImplementation: null })
 
     const cleared = await client
       .put(path)
       .header('Authorization', authorization)
       .json({ name: 'Silk overskirt', storeReference: '' })
     cleared.assertStatus(200)
-    cleared.assertBody({ ...order, storeReference: null, currentImplementation: null })
+    cleared.assertBody({
+      ...order,
+      storeReference: null,
+      archived: false,
+      currentImplementation: null,
+    })
   })
 
   test('gives identical pieces distinct numbers when registered concurrently', async ({
@@ -111,7 +116,7 @@ test.group('Production Order registration', () => {
 
     const detail = await client.get(path).header('Authorization', authorization)
     detail.assertStatus(200)
-    detail.assertBody({ ...created.body(), currentImplementation: null })
+    detail.assertBody({ ...created.body(), archived: false, currentImplementation: null })
   })
 
   test('requires authentication to browse, register, or edit Production Orders', async ({

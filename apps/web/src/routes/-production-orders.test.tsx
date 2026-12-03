@@ -7,6 +7,7 @@ import {
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -24,7 +25,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('lets an Operator register, open, and edit a Production Order', async () => {
+it('lets an Operator register, edit, and archive a Production Order', async () => {
   const user = userEvent.setup()
   const session = {
     tokenType: 'Bearer',
@@ -44,6 +45,7 @@ it('lets an Operator register, open, and edit a Production Order', async () => {
     number: 1042,
     name: 'Custom chapel veil',
     storeReference: '0042',
+    archived: false,
     currentImplementation: null,
   }
   const sixDigitOrder = {
@@ -51,6 +53,7 @@ it('lets an Operator register, open, and edit a Production Order', async () => {
     name: 'Silk overskirt',
     storeReference: null,
   }
+  let overskirtArchived = false
   let registered = false
   let resolveInitialList!: (response: Response) => void
   let pendingListSignal: AbortSignal | null | undefined
@@ -72,7 +75,10 @@ it('lets an Operator register, open, and edit a Production Order', async () => {
       return Response.json(order, { status: 201 })
     }
     if (pathname === '/production-orders') {
-      if (registered) return Response.json([sixDigitOrder, order])
+      if (registered)
+        return Response.json(
+          overskirtArchived ? [order] : [sixDigitOrder, order],
+        )
       pendingListSignal = init?.signal
       return new Promise<Response>((resolve) => {
         resolveInitialList = resolve
@@ -85,6 +91,24 @@ it('lets an Operator register, open, and edit a Production Order', async () => {
     ) {
       const { name, storeReference } = JSON.parse(String(init.body))
       order = { ...order, name, storeReference }
+      return Response.json(order)
+    }
+    if (
+      pathname === '/production-orders/100042/archive' &&
+      init?.method === 'POST'
+    ) {
+      overskirtArchived = true
+      return Response.json({
+        ...sixDigitOrder,
+        archived: true,
+        currentImplementation: null,
+      })
+    }
+    if (
+      pathname === '/production-orders/1042/archive' &&
+      init?.method === 'POST'
+    ) {
+      order = { ...order, archived: true }
       return Response.json(order)
     }
     if (
@@ -148,6 +172,13 @@ it('lets an Operator register, open, and edit a Production Order', async () => {
   expect(table.getByRole('cell', { name: '100042' })).toBeInTheDocument()
   await act(async () => resolveInitialList(Response.json([])))
   expect(pendingListSignal?.aborted).toBe(true)
+  await user.click(
+    table.getByRole('button', { name: 'Archive Production Order 100042' }),
+  )
+  expect(
+    await screen.findByText('Production Order 100042 archived.'),
+  ).toBeInTheDocument()
+  expect(table.queryByRole('cell', { name: '100042' })).not.toBeInTheDocument()
   await user.click(orderLink)
   expect(
     await screen.findByRole('heading', { name: 'Custom chapel veil' }),
@@ -185,6 +216,20 @@ it('lets an Operator register, open, and edit a Production Order', async () => {
     screen.getByRole('heading', { name: 'Custom cathedral veil' }),
   ).toBeInTheDocument()
   expect(screen.getByText('01042', { exact: true })).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Archive' }))
+  expect(
+    await screen.findByText('Production Order archived.'),
+  ).toBeInTheDocument()
+  expect(screen.getByText('Archived Production Order')).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Edit Production Order' }),
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Unarchive' }),
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Create from scratch' }),
+  ).not.toBeInTheDocument()
 })
 
 it('starts an Implementation with an editable name and opens it from its Production Order', async () => {
@@ -244,6 +289,7 @@ it('starts an Implementation with an editable name and opens it from its Product
       }
       return Response.json({
         ...order,
+        archived: false,
         currentImplementation: saved ? { id: bom.id, name: bom.name } : null,
       })
     }
@@ -378,6 +424,7 @@ it('retains a draft after a concurrent claim and reflects the occupying BOM on e
         number: 1042,
         name: 'Custom chapel veil',
         storeReference: null,
+        archived: false,
         currentImplementation: occupied ? occupying : null,
       })
     }
@@ -433,4 +480,179 @@ it('retains a draft after a concurrent claim and reflects the occupying BOM on e
   expect(
     screen.queryByRole('button', { name: 'Create from scratch' }),
   ).toBeNull()
+})
+
+it.each(['table', 'detail'])(
+  'identifies the recovered BOM when an Admin unarchives from the %s',
+  async (source) => {
+    const user = userEvent.setup()
+    const session = {
+      tokenType: 'Bearer',
+      expiresAt: '2027-11-27T18:00:00.000Z',
+      user: { id: 1, email: 'admin@example.com', role: 'admin', active: true },
+    }
+    localStorage.setItem(
+      AUTH_SESSION_STORAGE_KEY,
+      JSON.stringify({ ...session, token: 'admin-token' }),
+    )
+    const order = {
+      number: 1042,
+      name: 'Finished veil',
+      storeReference: null,
+      archived: true,
+      currentImplementation: null,
+    }
+    const recovered = { id: 'BOM-ABCDEF', name: 'Chapel veil requirements' }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me') return Response.json(session)
+      if (url.pathname === '/production-orders')
+        return Response.json(
+          (url.searchParams.get('archived') === 'true') === order.archived
+            ? [order]
+            : [],
+        )
+      if (url.pathname === '/production-orders/1042')
+        return Response.json(order)
+      if (
+        url.pathname === '/production-orders/1042/unarchive' &&
+        init?.method === 'POST'
+      ) {
+        order.archived = false
+        return Response.json({
+          order: {
+            ...order,
+            archived: false,
+            currentImplementation: recovered,
+          },
+          recoveredImplementation: recovered,
+        })
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({
+        initialEntries: ['/app/production-orders'],
+      }),
+    })
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+    await user.click(
+      await screen.findByRole('link', { name: 'Archived orders' }),
+    )
+    if (source === 'detail')
+      await user.click(
+        await screen.findByRole('link', { name: /Finished veil/ }),
+      )
+    expect(
+      screen.queryByRole('button', { name: 'Edit Production Order' }),
+    ).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /^Unarchive/ }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'Production Order update' }),
+      ).toHaveTextContent(
+        /Recovered BOM.*Chapel veil requirements.*BOM-ABCDEF/,
+      ),
+    )
+    if (source === 'detail') {
+      expect(
+        screen.getByRole('link', { name: recovered.name }),
+      ).toBeInTheDocument()
+    } else {
+      expect(
+        await screen.findByText('No archived Production Orders.'),
+      ).toBeInTheDocument()
+    }
+  },
+)
+
+it('refreshes a stale order from the archive error toast without archiving again', async () => {
+  const user = userEvent.setup()
+  const session = {
+    tokenType: 'Bearer',
+    token: 'operator-token',
+    expiresAt: '2027-11-27T18:00:00.000Z',
+    user: {
+      id: 1,
+      email: 'operator@example.com',
+      role: 'operator',
+      active: true,
+    },
+  }
+  localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session))
+  const order = { number: 1042, name: 'Veil', storeReference: null }
+  let attempts = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const { pathname } = new URL(String(input))
+    if (pathname === '/auth/me') return Response.json(session)
+    if (pathname === '/production-orders')
+      return Response.json(attempts ? [] : [order])
+    if (
+      pathname === '/production-orders/1042/archive' &&
+      init?.method === 'POST'
+    ) {
+      attempts++
+      return Response.json(
+        { message: 'Active Production Order not found.' },
+        { status: 404 },
+      )
+    }
+    throw new Error(`Unexpected request: ${pathname}`)
+  })
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({
+      initialEntries: ['/app/production-orders'],
+    }),
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  await user.click(
+    await screen.findByRole('button', { name: 'Test error toast' }),
+  )
+  expect(
+    await screen.findByText('Order 00000 is no longer available in this list.'),
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'Close toast' }),
+  ).not.toBeInTheDocument()
+  const countdown = document.querySelector('.order-toast-countdown')
+  expect(countdown).toBeInTheDocument()
+  // React uses the prefixed event when jsdom has no AnimationEvent constructor.
+  fireEvent(countdown!, new Event('webkitAnimationEnd', { bubbles: true }))
+  fireEvent.animationEnd(countdown!)
+  await waitFor(() =>
+    expect(
+      screen.queryByText('Order 00000 is no longer available in this list.'),
+    ).not.toBeInTheDocument(),
+  )
+  expect(attempts).toBe(0)
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Archive Production Order 01042',
+    }),
+  )
+  expect(
+    await screen.findByText('Order 01042 is no longer available in this list.'),
+  ).toBeVisible()
+  expect(
+    screen.queryByText('Active Production Order not found.'),
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Refresh list' }))
+  expect(
+    await screen.findByText('No Production Orders registered yet.'),
+  ).toBeInTheDocument()
+  expect(attempts).toBe(1)
 })

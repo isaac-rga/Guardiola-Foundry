@@ -3,6 +3,7 @@ import BillOfMaterial from '#modules/bills_of_materials/models/bill_of_material'
 import {
   findCurrentOrderImplementation,
   lockImplementationOrder,
+  lockImplementationOwner,
 } from '#modules/bills_of_materials/services/implementation_order_slot'
 import { loadBillOfMaterialsDetail } from '#modules/bills_of_materials/services/read_bills_of_materials'
 import { findCurrentTemplateInSlot } from '#modules/bills_of_materials/services/template_product_slot'
@@ -16,8 +17,10 @@ import type {
 
 export async function softDeleteBillOfMaterials(
   publicId: string
-): Promise<'deleted' | 'not-found'> {
+): Promise<'deleted' | 'not-found' | 'archived'> {
   return db.transaction(async (trx) => {
+    const owner = await lockImplementationOwner(publicId, trx)
+    if (owner?.archived) return 'archived'
     const billOfMaterials = await BillOfMaterial.query({ client: trx })
       .where('publicId', publicId)
       .forUpdate()
@@ -40,7 +43,7 @@ export async function restoreBillOfMaterials(
 
     if (candidate.productionOrderId !== null) {
       const order = await lockImplementationOrder(candidate.productionOrderId, trx)
-      if (!order) return 'not-found'
+      if (!order || order.archived) return 'not-found'
     }
 
     const billOfMaterialsQuery = BillOfMaterial.query({ client: trx })

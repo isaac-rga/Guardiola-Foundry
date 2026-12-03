@@ -15,8 +15,14 @@ export const productionOrderSchema = z.object({
 }) satisfies z.ZodType<ProductionOrder>
 
 export const productionOrderDetailSchema = productionOrderSchema.extend({
+  archived: z.boolean(),
   currentImplementation: billOfMaterialsReferenceSchema.nullable(),
 }) satisfies z.ZodType<ProductionOrderDetail>
+
+export const unarchiveProductionOrderResponseSchema = z.object({
+  order: productionOrderDetailSchema,
+  recoveredImplementation: billOfMaterialsReferenceSchema.nullable(),
+})
 
 export const listProductionOrdersResponseSchema = z.array(productionOrderSchema)
 

@@ -327,8 +327,10 @@ export class ProductVariantSchema extends BaseModel {
 }
 
 export class ProductionOrderSchema extends BaseModel {
-  static $columns = ['id', 'name', 'storeReference'] as const
+  static $columns = ['archived', 'id', 'name', 'storeReference'] as const
   $columns = ProductionOrderSchema.$columns
+  @column()
+  declare archived: boolean
   @column({ isPrimary: true })
   declare id: number
   @column()

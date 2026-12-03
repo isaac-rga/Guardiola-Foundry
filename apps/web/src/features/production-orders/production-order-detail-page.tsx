@@ -12,7 +12,10 @@ import {
 } from '@/features/app-shell/authenticated-app-shell'
 import { TemplatePicker } from '@/features/bills-of-materials/components/template-picker'
 import { ImplementationBuilder } from '@/features/bills-of-materials/builder/implementation-builder'
-import { useProductionOrderDetail } from '@/features/production-orders/api/queries'
+import {
+  useChangeProductionOrderArchive,
+  useProductionOrderDetail,
+} from '@/features/production-orders/api/queries'
 import { ProductionOrderDialog } from '@/features/production-orders/components/production-order-dialog'
 import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 
@@ -23,12 +26,15 @@ export function ProductionOrderDetailPage({
 }) {
   const { session } = useAppShell()
   const order = useProductionOrderDetail(session.token, orderNumber)
-  const sessionExpired = useExpireSessionOnUnauthorized(order.error)
+  const lifecycle = useChangeProductionOrderArchive(session.token)
+  const sessionExpired = useExpireSessionOnUnauthorized(
+    order.error ?? lifecycle.error,
+  )
   const [creationSource, setCreationSource] = useState<
     BillOfMaterialsDetail | 'scratch' | null
   >(null)
 
-  if (creationSource && order.data) {
+  if (creationSource && order.data && !order.data.archived) {
     return (
       <ImplementationBuilder
         template={creationSource === 'scratch' ? undefined : creationSource}
@@ -42,7 +48,12 @@ export function ProductionOrderDetailPage({
   return (
     <div className="space-y-6">
       <Button asChild variant="outline">
-        <Link to="/app/production-orders">Back to Production Orders</Link>
+        <Link
+          to="/app/production-orders"
+          search={order.data?.archived ? { archived: true } : {}}
+        >
+          Back to Production Orders
+        </Link>
       </Button>
       {order.isPending ? (
         <p className="text-sm text-muted-foreground" role="status">
@@ -58,14 +69,53 @@ export function ProductionOrderDetailPage({
         <>
           <PageHeader
             title={order.data.name}
-            description="Production Order"
+            description={
+              order.data.archived
+                ? 'Archived Production Order'
+                : 'Production Order'
+            }
             action={
-              <ProductionOrderDialog
-                key={order.data.number}
-                order={order.data}
-              />
+              <div className="flex flex-wrap gap-2">
+                {!order.data.archived && (
+                  <ProductionOrderDialog
+                    key={order.data.number}
+                    order={order.data}
+                  />
+                )}
+                {(!order.data.archived || session.user.role === 'admin') && (
+                  <Button
+                    variant="outline"
+                    disabled={lifecycle.isPending}
+                    onClick={() =>
+                      lifecycle.mutate({
+                        number: orderNumber,
+                        action: order.data!.archived ? 'unarchive' : 'archive',
+                      })
+                    }
+                  >
+                    {order.data.archived ? 'Unarchive' : 'Archive'}
+                  </Button>
+                )}
+              </div>
             }
           />
+          <p
+            role="status"
+            aria-label="Production Order update"
+            className="empty:hidden text-sm"
+          >
+            {lifecycle.isSuccess &&
+              (lifecycle.data.recoveredImplementation
+                ? `Recovered BOM ${lifecycle.data.recoveredImplementation.name} (${lifecycle.data.recoveredImplementation.id}).`
+                : lifecycle.data.order.archived
+                  ? 'Production Order archived.'
+                  : 'Production Order unarchived.')}
+          </p>
+          {lifecycle.error && !sessionExpired && (
+            <p role="alert" className="text-sm text-destructive">
+              {lifecycle.error.message}
+            </p>
+          )}
           <Card>
             <CardContent>
               <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -105,6 +155,8 @@ export function ProductionOrderDetailPage({
                           className="ml-1 inline size-3.5 align-[-0.125em]"
                         />
                       </Link>
+                    ) : order.data.archived ? (
+                      'No BOM Implementation.'
                     ) : (
                       <div className="flex flex-wrap gap-2">
                         <Button

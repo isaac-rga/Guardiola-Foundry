@@ -65,6 +65,10 @@ export default class BillsOfMaterialsController {
     if (result === 'not-found') {
       return response.notFound({ message: 'Bill of Materials not found.' })
     }
+    if (result === 'archived')
+      return response.conflict({
+        message: 'Unarchive the Production Order before deleting its Bill of Materials.',
+      })
     return response.noContent()
   }
 

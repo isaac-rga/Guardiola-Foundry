@@ -86,6 +86,7 @@ describe('Bills of Materials route', () => {
       if (url.pathname === '/production-orders/42') {
         return jsonResponse({
           ...order,
+          archived: false,
           currentImplementation: saved
             ? implementation
             : occupied
@@ -2932,6 +2933,55 @@ describe('Bills of Materials route', () => {
     expect(screen.getByRole('button', { name: 'Read only' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Add BOM line' })).toBeDisabled()
   })
+
+  it.each([null, '2026-09-11T12:00:00.000Z'])(
+    'keeps an archived order Implementation consultable with deletion date %s',
+    async (deletedAt) => {
+      const user = userEvent.setup()
+      const bom = {
+        ...billOfMaterialsDetailFixture(),
+        kind: 'implementation',
+        productionOrder: { number: 1042, name: 'Finished veil' },
+        readOnlyReason: 'production-order-archived',
+        deletedAt,
+      }
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = new URL(String(input))
+        if (url.pathname === '/auth/me')
+          return jsonResponse(sessionFixture('admin'))
+        if (url.pathname === '/bills-of-materials') {
+          return jsonResponse(
+            catalogResponse(
+              !deletedAt || url.searchParams.get('includeDeleted') === 'true'
+                ? [bom]
+                : [],
+            ),
+          )
+        }
+        if (url.pathname === `/bills-of-materials/${bom.id}`)
+          return jsonResponse(bom)
+        throw new Error(`Unexpected request: ${url.pathname}`)
+      })
+      seedStoredSession('admin')
+      renderBillsOfMaterialsRoute()
+      if (deletedAt) await includeDeletedBillsOfMaterials(user)
+      await user.click(
+        await screen.findByRole('button', { name: `Actions for ${bom.name}` }),
+      )
+      expect(
+        screen.queryByRole('menuitem', { name: /Delete Bill|Restore Bill/ }),
+      ).not.toBeInTheDocument()
+      await user.click(
+        screen.getByRole('menuitem', { name: 'View Bill of Materials' }),
+      )
+      expect(
+        await screen.findByText(
+          'Unarchive the Production Order before editing its Bill of Materials.',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Read only' })).toBeDisabled()
+    },
+  )
 
   it('locks every Builder mutation when its Product is deleted', async () => {
     const user = userEvent.setup()

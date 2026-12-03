@@ -9,6 +9,7 @@ import type { SaveProductionOrderRequest } from '@guardiola-foundry/shared-types
 import { billsOfMaterialsQueryKey } from '@/features/bills-of-materials/api/bills-of-materials-query-key'
 
 import {
+  changeProductionOrderArchive,
   getProductionOrder,
   listProductionOrders,
   saveProductionOrder,
@@ -21,10 +22,10 @@ function productionOrderDetailKey(number: string) {
   return [...productionOrderDetailPrefix, number] as const
 }
 
-export function useProductionOrderList(token: string) {
+export function useProductionOrderList(token: string, archived: boolean) {
   return useQuery({
-    queryKey: productionOrderListKey,
-    queryFn: ({ signal }) => listProductionOrders(token, signal),
+    queryKey: [...productionOrderListKey, archived],
+    queryFn: ({ signal }) => listProductionOrders(token, signal, archived),
   })
 }
 
@@ -51,10 +52,36 @@ export function useSaveProductionOrder(token: string, number?: number) {
           queryKey: billsOfMaterialsQueryKey,
         })
       }
-      const list = { queryKey: productionOrderListKey, exact: true }
+      const list = { queryKey: productionOrderListKey }
       // Invalidation can reuse an initial list request that started before the save.
       await queryClient.cancelQueries(list)
       await queryClient.invalidateQueries(list)
+    },
+  })
+}
+
+export function useChangeProductionOrderArchive(token: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      number,
+      action,
+    }: {
+      number: string
+      action: 'archive' | 'unarchive'
+    }) => changeProductionOrderArchive(token, number, action),
+    onSuccess: async ({ order }, { number }) => {
+      const detail = productionOrderDetailKey(number)
+      await queryClient.cancelQueries({ queryKey: detail })
+      queryClient.setQueryData(detail, order)
+      await Promise.all(
+        [productionOrderListKey, billsOfMaterialsQueryKey].map(
+          async (queryKey) => {
+            await queryClient.cancelQueries({ queryKey })
+            await queryClient.invalidateQueries({ queryKey })
+          },
+        ),
+      )
     },
   })
 }
