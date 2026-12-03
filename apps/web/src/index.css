@@ -139,17 +139,17 @@
 }
 
 @media (min-width: 601px) {
-  [data-sonner-toaster]:has(.order-archive-toast),
-  [data-sonner-toaster] .order-archive-toast[data-sonner-toast] {
+  [data-sonner-toaster]:has(.app-toast),
+  [data-sonner-toaster] .app-toast[data-sonner-toast] {
     width: 480px;
   }
 }
 
-[data-sonner-toaster] .order-archive-toast[data-styled='true'] {
+[data-sonner-toaster] .app-toast[data-styled='true'] {
   overflow: hidden;
 }
 
-.order-archive-toast button.order-toast-dismiss {
+.app-toast button.app-toast-dismiss {
   position: absolute;
   inset: 0 0 auto;
   width: 100%;
@@ -160,29 +160,33 @@
   cursor: pointer;
 }
 
-.order-toast-countdown {
+.app-toast-countdown {
   position: absolute;
   inset: 0 0 auto;
   height: 3px;
   background: color-mix(in srgb, var(--destructive) 30%, transparent);
   transform-origin: left;
-  animation: order-toast-countdown 4s linear forwards;
+  animation: app-toast-countdown linear forwards;
 }
 
-.order-archive-toast:is(:hover, :focus-within) .order-toast-countdown {
+.app-toast[data-type='success'] .app-toast-countdown {
+  background: color-mix(in srgb, var(--success-text, currentColor) 30%, transparent);
+}
+
+.app-toast:is(:hover, :focus-within) .app-toast-countdown {
   animation-play-state: paused;
 }
 
-@keyframes order-toast-countdown {
+@keyframes app-toast-countdown {
   to { transform: scaleX(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .order-toast-countdown { animation-timing-function: steps(4, end); }
+  .app-toast-countdown { animation-timing-function: steps(4, end); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .order-archive-toast[data-sonner-toast][data-y-position='top']:is([data-mounted='false'], [data-removed='true']) {
+  .app-toast[data-sonner-toast][data-y-position='top']:is([data-mounted='false'], [data-removed='true']) {
     transform: translateY(calc(-100% - max(var(--offset-top), var(--mobile-offset-top))));
   }
 }

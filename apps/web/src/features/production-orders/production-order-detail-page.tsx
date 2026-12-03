@@ -1,3 +1,4 @@
+import { useOrderArchiveAction } from './use-order-archive-action'
 import type { BillOfMaterialsDetail } from '@guardiola-foundry/shared-types'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
@@ -12,10 +13,7 @@ import {
 } from '@/features/app-shell/authenticated-app-shell'
 import { TemplatePicker } from '@/features/bills-of-materials/components/template-picker'
 import { ImplementationBuilder } from '@/features/bills-of-materials/builder/implementation-builder'
-import {
-  useChangeProductionOrderArchive,
-  useProductionOrderDetail,
-} from '@/features/production-orders/api/queries'
+import { useProductionOrderDetail } from '@/features/production-orders/api/queries'
 import { ProductionOrderDialog } from '@/features/production-orders/components/production-order-dialog'
 import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 
@@ -26,7 +24,11 @@ export function ProductionOrderDetailPage({
 }) {
   const { session } = useAppShell()
   const order = useProductionOrderDetail(session.token, orderNumber)
-  const lifecycle = useChangeProductionOrderArchive(session.token)
+  const lifecycle = useOrderArchiveAction(
+    session.token,
+    'order',
+    () => void order.refetch(),
+  )
   const sessionExpired = useExpireSessionOnUnauthorized(
     order.error ?? lifecycle.error,
   )
@@ -87,10 +89,10 @@ export function ProductionOrderDetailPage({
                     variant="outline"
                     disabled={lifecycle.isPending}
                     onClick={() =>
-                      lifecycle.mutate({
-                        number: orderNumber,
-                        action: order.data!.archived ? 'unarchive' : 'archive',
-                      })
+                      lifecycle.change(
+                        orderNumber,
+                        order.data!.archived ? 'unarchive' : 'archive',
+                      )
                     }
                   >
                     {order.data.archived ? 'Unarchive' : 'Archive'}
@@ -99,23 +101,6 @@ export function ProductionOrderDetailPage({
               </div>
             }
           />
-          <p
-            role="status"
-            aria-label="Production Order update"
-            className="empty:hidden text-sm"
-          >
-            {lifecycle.isSuccess &&
-              (lifecycle.data.recoveredImplementation
-                ? `Recovered BOM ${lifecycle.data.recoveredImplementation.name} (${lifecycle.data.recoveredImplementation.id}).`
-                : lifecycle.data.order.archived
-                  ? 'Production Order archived.'
-                  : 'Production Order unarchived.')}
-          </p>
-          {lifecycle.error && !sessionExpired && (
-            <p role="alert" className="text-sm text-destructive">
-              {lifecycle.error.message}
-            </p>
-          )}
           <Card>
             <CardContent>
               <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

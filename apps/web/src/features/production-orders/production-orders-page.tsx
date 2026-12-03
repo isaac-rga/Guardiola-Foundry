@@ -1,8 +1,6 @@
-import { useEffect, useId, useRef } from 'react'
-import { toast } from 'sonner'
+import { useOrderArchiveAction } from './use-order-archive-action'
 import { Link } from '@tanstack/react-router'
 
-import { hasApiRequestStatus } from '@/lib/api/transport'
 import { PageHeader } from '@/components/app/page-header'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -19,78 +17,23 @@ import {
   useAppShell,
   useExpireSessionOnUnauthorized,
 } from '@/features/app-shell/authenticated-app-shell'
-import {
-  useChangeProductionOrderArchive,
-  useProductionOrderList,
-} from '@/features/production-orders/api/queries'
+import { useProductionOrderList } from '@/features/production-orders/api/queries'
 import { ProductionOrderDialog } from '@/features/production-orders/components/production-order-dialog'
 import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 
 export function ProductionOrdersPage({ archived }: { archived: boolean }) {
   const { session } = useAppShell()
   const orders = useProductionOrderList(session.token, archived)
-  const lifecycle = useChangeProductionOrderArchive(session.token)
+  const lifecycle = useOrderArchiveAction(
+    session.token,
+    'list',
+    () => void orders.refetch(),
+  )
   const sessionExpired = useExpireSessionOnUnauthorized(
     orders.error ?? lifecycle.error,
   )
   const showActions = !archived || session.user.role === 'admin'
   const actionLabel = archived ? 'Unarchive' : 'Archive'
-
-  const toastId = useId()
-  const countdown = useRef(0)
-  useEffect(
-    () => () => {
-      toast.dismiss(toastId)
-    },
-    [toastId],
-  )
-
-  function showArchiveError(
-    number: number,
-    reason: 'stale' | 'forbidden' | 'unknown',
-  ) {
-    const formatted = formatProductionOrderNumber(number)
-    countdown.current += 1
-    toast.error(
-      reason === 'stale'
-        ? `Order ${formatted} is no longer available in this list.`
-        : `Could not confirm ${actionLabel.toLowerCase()} for order ${formatted}.`,
-      {
-        id: toastId,
-        position: 'top-center',
-        className: 'order-archive-toast',
-        duration: Infinity,
-        closeButton: false,
-        description: (
-          <>
-            {reason === 'forbidden'
-              ? `Ask an Admin to ${actionLabel.toLowerCase()} this order.`
-              : 'Refresh the list to check the current order status.'}
-            <button
-              type="button"
-              className="order-toast-dismiss"
-              aria-label="Dismiss notification"
-              onClick={() => toast.dismiss(toastId)}
-            >
-              <span
-                key={countdown.current}
-                aria-hidden="true"
-                className="order-toast-countdown"
-                onAnimationEnd={() => toast.dismiss(toastId)}
-              />
-            </button>
-          </>
-        ),
-        action:
-          reason === 'forbidden'
-            ? undefined
-            : {
-                label: 'Refresh list',
-                onClick: () => void orders.refetch(),
-              },
-      },
-    )
-  }
 
   return (
     <div className="space-y-6">
@@ -107,7 +50,7 @@ export function ProductionOrdersPage({ archived }: { archived: boolean }) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => showArchiveError(0, 'stale')}
+                onClick={lifecycle.preview}
               >
                 Test error toast
               </Button>
@@ -124,21 +67,6 @@ export function ProductionOrdersPage({ archived }: { archived: boolean }) {
           </div>
         }
       />
-      <p
-        role="status"
-        aria-label="Production Order update"
-        className="empty:hidden text-sm"
-      >
-        {lifecycle.isSuccess && (
-          <>
-            Production Order{' '}
-            {formatProductionOrderNumber(lifecycle.data.order.number)}{' '}
-            {lifecycle.data.order.archived ? 'archived.' : 'unarchived.'}
-            {lifecycle.data.recoveredImplementation &&
-              ` Recovered BOM ${lifecycle.data.recoveredImplementation.name} (${lifecycle.data.recoveredImplementation.id}).`}
-          </>
-        )}
-      </p>
       {orders.isPending ? (
         <p className="text-sm text-muted-foreground" role="status">
           Loading Production Orders…
@@ -212,28 +140,9 @@ export function ProductionOrdersPage({ archived }: { archived: boolean }) {
                           aria-label={`${actionLabel} Production Order ${formatProductionOrderNumber(order.number)}`}
                           disabled={lifecycle.isPending}
                           onClick={() =>
-                            lifecycle.mutate(
-                              {
-                                number: String(order.number),
-                                action: archived ? 'unarchive' : 'archive',
-                              },
-                              {
-                                onSuccess: () => {
-                                  toast.dismiss(toastId)
-                                },
-                                onError: (error) => {
-                                  if (!hasApiRequestStatus(error, 401)) {
-                                    showArchiveError(
-                                      order.number,
-                                      hasApiRequestStatus(error, 404)
-                                        ? 'stale'
-                                        : hasApiRequestStatus(error, 403)
-                                          ? 'forbidden'
-                                          : 'unknown',
-                                    )
-                                  }
-                                },
-                              },
+                            lifecycle.change(
+                              String(order.number),
+                              archived ? 'unarchive' : 'archive',
                             )
                           }
                         >

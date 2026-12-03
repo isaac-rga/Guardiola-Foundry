@@ -218,7 +218,7 @@ it('lets an Operator register, edit, and archive a Production Order', async () =
   expect(screen.getByText('01042', { exact: true })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Archive' }))
   expect(
-    await screen.findByText('Production Order archived.'),
+    await screen.findByText('Production Order 01042 archived.'),
   ).toBeInTheDocument()
   expect(screen.getByText('Archived Production Order')).toBeInTheDocument()
   expect(
@@ -556,13 +556,12 @@ it.each(['table', 'detail'])(
       screen.queryByRole('button', { name: 'Edit Production Order' }),
     ).not.toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: /^Unarchive/ }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole('status', { name: 'Production Order update' }),
-      ).toHaveTextContent(
-        /Recovered BOM.*Chapel veil requirements.*BOM-ABCDEF/,
+    expect(
+      await screen.findByText(
+        'Recovered BOM Chapel veil requirements (BOM-ABCDEF).',
       ),
-    )
+    ).toBeVisible()
+    expect(screen.getByText('Production Order 01042 unarchived.')).toBeVisible()
     if (source === 'detail') {
       expect(
         screen.getByRole('link', { name: recovered.name }),
@@ -628,7 +627,7 @@ it('refreshes a stale order from the archive error toast without archiving again
   expect(
     screen.queryByRole('button', { name: 'Close toast' }),
   ).not.toBeInTheDocument()
-  const countdown = document.querySelector('.order-toast-countdown')
+  const countdown = document.querySelector('.app-toast-countdown')
   expect(countdown).toBeInTheDocument()
   // React uses the prefixed event when jsdom has no AnimationEvent constructor.
   fireEvent(countdown!, new Event('webkitAnimationEnd', { bubbles: true }))
