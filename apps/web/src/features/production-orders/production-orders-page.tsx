@@ -46,15 +46,6 @@ export function ProductionOrdersPage({ archived }: { archived: boolean }) {
         }
         action={
           <div className="flex flex-wrap gap-2">
-            {import.meta.env.DEV && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={lifecycle.preview}
-              >
-                Test error toast
-              </Button>
-            )}
             <Button asChild variant="outline">
               <Link
                 to="/app/production-orders"

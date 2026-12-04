@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 
 type Notice = {
@@ -9,26 +9,35 @@ type Notice = {
 }
 
 export function useNotice() {
-  const id = useId()
-  const sequence = useRef(0)
-  useEffect(
-    () => () => {
-      toast.dismiss(id)
-    },
-    [id],
-  )
+  const activeIds = useRef(new Set<string | number>())
+  useEffect(() => {
+    const ids = activeIds.current
+    return () => {
+      for (const id of ids) toast.dismiss(id)
+      ids.clear()
+    }
+  }, [])
 
   return function notify({ type, title, description, action }: Notice) {
-    sequence.current++
-    const duration = type === 'error' || action ? '8s' : '4s'
-
-    toast[type](title, {
-      id,
+    function dismiss() {
+      activeIds.current.delete(id)
+      toast.dismiss(id)
+    }
+    const id = toast[type](title, {
       position: 'top-center',
       className: 'app-toast',
       duration: Infinity,
       closeButton: false,
-      action,
+      onDismiss: () => {
+        activeIds.current.delete(id)
+      },
+      action: action && {
+        label: action.label,
+        onClick: () => {
+          dismiss()
+          action.onClick()
+        },
+      },
       description: (
         <>
           {description}
@@ -36,18 +45,17 @@ export function useNotice() {
             type="button"
             className="app-toast-dismiss"
             aria-label="Dismiss notification"
-            onClick={() => toast.dismiss(id)}
+            onClick={dismiss}
           >
             <span
-              key={sequence.current}
               aria-hidden="true"
               className="app-toast-countdown"
-              style={{ animationDuration: duration }}
-              onAnimationEnd={() => toast.dismiss(id)}
+              onAnimationEnd={dismiss}
             />
           </button>
         </>
       ),
     })
+    activeIds.current.add(id)
   }
 }

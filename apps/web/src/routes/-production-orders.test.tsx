@@ -7,7 +7,6 @@ import {
 import {
   act,
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -618,26 +617,6 @@ it('refreshes a stale order from the archive error toast without archiving again
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  await user.click(
-    await screen.findByRole('button', { name: 'Test error toast' }),
-  )
-  expect(
-    await screen.findByText('Order 00000 is no longer available in this list.'),
-  ).toBeVisible()
-  expect(
-    screen.queryByRole('button', { name: 'Close toast' }),
-  ).not.toBeInTheDocument()
-  const countdown = document.querySelector('.app-toast-countdown')
-  expect(countdown).toBeInTheDocument()
-  // React uses the prefixed event when jsdom has no AnimationEvent constructor.
-  fireEvent(countdown!, new Event('webkitAnimationEnd', { bubbles: true }))
-  fireEvent.animationEnd(countdown!)
-  await waitFor(() =>
-    expect(
-      screen.queryByText('Order 00000 is no longer available in this list.'),
-    ).not.toBeInTheDocument(),
-  )
-  expect(attempts).toBe(0)
   await user.click(
     await screen.findByRole('button', {
       name: 'Archive Production Order 01042',

@@ -1,24 +1,23 @@
-# Action notices
+# Toast Standard
 
-Use a toast to confirm an action that moves a record out of view, or to explain an action failure that the user can address. Wait for the server to confirm success. Keep field validation next to the field and load failures with the affected content. For errors in a dialog, follow the [dialog error standard](dialog-errors.md).
+Use this guide when a feature needs to report the outcome of a user action while the user stays on the current screen.
 
-Call the shared [useNotice hook](../../apps/web/src/components/app/use-notice.tsx) in the component that owns the action. Supply a type and a short title. Include a description when it explains a consequence or next step. Add at most one action with a short label and a callback supported by that screen.
+## Choosing the feedback
 
-```tsx
-const notify = useNotice()
+| What happened | Where to report it |
+| --- | --- |
+| The server confirmed a change, but its result is easy to miss | Show a `success` toast. For example, when archiving removes a row, identify the order and confirm that it was archived. |
+| The screen already identifies the record and confirms its new state | Let the screen provide the confirmation. |
+| An action failed, or the server response left its outcome uncertain | Show an `error` toast. If the result is uncertain, say what could not be confirmed and offer a way to check the current state. |
+| A field needs correction or content failed to load | Place the message beside the field or within the affected content. |
+| An error needs attention inside an open dialog | Place the notice inside the dialog. Follow the [Dialog Error Standard](dialog-errors.md). |
 
-// After the server confirms the update
-notify({ type: 'success', title: 'Product saved.' })
+## Implementation
 
-// When the list may be stale
-notify({
-  type: 'error',
-  title: 'Could not confirm the update.',
-  description: 'Refresh the list to check the current status.',
-  action: { label: 'Refresh list', onClick: () => void products.refetch() },
-})
-```
+- Import `useNotice` from `@/hooks/use-notice` and call it in the component or feature hook that owns the action. When an action removes a row, let the list own the notice. Unmounting the owner dismisses its notices.
+- Call the returned `notify` function from the mutation callback once the outcome is known. Supply a `type` and a short `title`, for example `notify({ type: 'success', title: 'Order 01042 archived.' })`.
+- Add a `description` when the user needs to know a consequence or next step. Include an `action` when the screen can perform that step, for example `action: { label: 'Refresh list', onClick: refreshList }`. When recovery requires an administrator, explain that in the description.
 
-A success without an action lasts four seconds. Errors and notices with an action last eight seconds. The bar at the top shows the time left. Hover or move keyboard focus into the notice to pause it. Click the bar or activate its dismiss button with the keyboard to close it early. A new notice from the same hook replaces its previous notice and restarts the countdown. Leaving the owning component dismisses its notice.
+## Reference implementation
 
-The shared Sonner presentation centers notices at the top, with a 480 px width on desktop and margins on mobile. It controls the icon, color, motion, countdown, and dismissal for both variants.
+The production order archive action confirms the new state on success, offers a refresh when the order status is uncertain, and gives a next step when permissions prevent the change. [Production order archive source](../../apps/web/src/features/production-orders/use-order-archive-action.ts) · [Shared hook source](../../apps/web/src/hooks/use-notice.tsx)

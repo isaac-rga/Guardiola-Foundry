@@ -1,4 +1,4 @@
-import { useNotice } from '@/components/app/use-notice'
+import { useNotice } from '@/hooks/use-notice'
 import { ApiRequestError, hasApiRequestStatus } from '@/lib/api/transport'
 import { useChangeProductionOrderArchive } from './api/queries'
 import { formatProductionOrderNumber } from './format-production-order-number'
@@ -61,6 +61,5 @@ export function useOrderArchiveAction(
     change,
     isPending: mutation.isPending,
     error: mutation.error,
-    preview: () => showError('0', 'archive', 404),
   }
 }
