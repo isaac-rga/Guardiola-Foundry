@@ -5,17 +5,14 @@ import { ProductionOrdersPage } from '@/features/production-orders/production-or
 
 export const Route = createFileRoute('/app/production-orders')({
   validateSearch: z.object({
+    deleted: z.literal(true).optional().catch(undefined),
     archived: z.literal(true).optional().catch(undefined),
   }),
   component: ProductionOrdersRoute,
 })
 
 function ProductionOrdersRoute() {
-  const { archived } = Route.useSearch()
-  return (
-    <ProductionOrdersPage
-      key={archived ? 'archived' : 'active'}
-      archived={archived === true}
-    />
-  )
+  const { archived, deleted } = Route.useSearch()
+  const view = deleted ? 'deleted' : archived ? 'archived' : 'active'
+  return <ProductionOrdersPage key={view} view={view} />
 }

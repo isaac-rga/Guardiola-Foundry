@@ -10,6 +10,8 @@ import { billsOfMaterialsQueryKey } from '@/features/bills-of-materials/api/bill
 
 import {
   changeProductionOrderArchive,
+  changeProductionOrderDeletion,
+  type ProductionOrderView,
   getProductionOrder,
   listProductionOrders,
   saveProductionOrder,
@@ -22,10 +24,13 @@ function productionOrderDetailKey(number: string) {
   return [...productionOrderDetailPrefix, number] as const
 }
 
-export function useProductionOrderList(token: string, archived: boolean) {
+export function useProductionOrderList(
+  token: string,
+  view: ProductionOrderView,
+) {
   return useQuery({
-    queryKey: [...productionOrderListKey, archived],
-    queryFn: ({ signal }) => listProductionOrders(token, signal, archived),
+    queryKey: [...productionOrderListKey, view],
+    queryFn: ({ signal }) => listProductionOrders(token, signal, view),
   })
 }
 
@@ -74,16 +79,38 @@ export function useChangeProductionOrderArchive(token: string) {
       const detail = productionOrderDetailKey(number)
       await queryClient.cancelQueries({ queryKey: detail })
       queryClient.setQueryData(detail, order)
-      await Promise.all(
-        [productionOrderListKey, billsOfMaterialsQueryKey].map(
-          async (queryKey) => {
-            await queryClient.cancelQueries({ queryKey })
-            await queryClient.invalidateQueries({ queryKey })
-          },
-        ),
-      )
+      await refreshOrderAndBomLists(queryClient)
     },
   })
+}
+
+export function useChangeProductionOrderDeletion(token: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      number,
+      action,
+    }: {
+      number: number
+      action: 'delete' | 'restore'
+    }) => changeProductionOrderDeletion(token, number, action),
+    onSuccess: async (order, { number }) => {
+      const queryKey = productionOrderDetailKey(String(number))
+      await client.cancelQueries({ queryKey })
+      if (order) client.setQueryData(queryKey, order)
+      else client.removeQueries({ queryKey })
+      await refreshOrderAndBomLists(client)
+    },
+  })
+}
+
+async function refreshOrderAndBomLists(queryClient: QueryClient) {
+  await Promise.all(
+    [productionOrderListKey, billsOfMaterialsQueryKey].map(async (queryKey) => {
+      await queryClient.cancelQueries({ queryKey })
+      await queryClient.invalidateQueries({ queryKey })
+    }),
+  )
 }
 
 export async function invalidateProductionOrderDetail(

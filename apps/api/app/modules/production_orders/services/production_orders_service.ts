@@ -1,5 +1,7 @@
 import {
   findCurrentOrderImplementation,
+  deleteImplementationWithOrder,
+  restoreImplementationDeletedWithOrder,
   restoreLatestOrderImplementation,
 } from '#modules/bills_of_materials/services/implementation_order_slot'
 import db from '@adonisjs/lucid/services/db'
@@ -12,8 +14,11 @@ import type {
 } from '@guardiola-foundry/shared-types'
 import { productionOrderNumberSchema } from '@guardiola-foundry/shared-validation'
 
-export async function listProductionOrders(archived: boolean) {
-  const orders = await ProductionOrder.query().where('archived', archived).orderBy('id', 'desc')
+export async function listProductionOrders(archived: boolean, deleted: boolean) {
+  const query = deleted
+    ? ProductionOrder.queryWithDeleted().whereNotNull('deletedAt')
+    : ProductionOrder.query().where('archived', archived)
+  const orders = await query.orderBy('id', 'desc')
   return orders.map(serializeProductionOrder)
 }
 
@@ -76,6 +81,30 @@ export async function unarchiveProductionOrder(number: number) {
       },
       recoveredImplementation,
     }
+  })
+}
+
+export async function deleteProductionOrder(number: number) {
+  return db.transaction(async (trx) => {
+    const order = await lockOrderInState(number, false, trx)
+    if (!order) return false
+    await deleteImplementationWithOrder(order.id, trx)
+    await order.softDelete()
+    return true
+  })
+}
+
+export async function restoreProductionOrder(number: number) {
+  const result = productionOrderNumberSchema.safeParse(number)
+  if (!result.success) return null
+  return db.transaction(async (trx) => {
+    const query = ProductionOrder.query({ client: trx })
+    ProductionOrder.includeDeleted(query)
+    const order = await query.where('id', result.data).whereNotNull('deletedAt').forUpdate().first()
+    if (!order) return null
+    await restoreImplementationDeletedWithOrder(order.id, trx)
+    await order.restore()
+    return serializeProductionOrderDetail(order, trx)
   })
 }
 

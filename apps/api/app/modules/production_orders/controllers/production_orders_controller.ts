@@ -2,6 +2,8 @@ import {
   archiveProductionOrder,
   createProductionOrder,
   getProductionOrder,
+  deleteProductionOrder,
+  restoreProductionOrder,
   listProductionOrders,
   unarchiveProductionOrder,
   updateProductionOrder,
@@ -10,8 +12,12 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { saveProductionOrderRequestSchema } from '@guardiola-foundry/shared-validation'
 
 export default class ProductionOrdersController {
-  async index({ request, response }: HttpContext) {
-    return response.ok(await listProductionOrders(request.input('archived') === 'true'))
+  async index({ authenticatedSession, request, response }: HttpContext) {
+    const deleted = request.input('deleted') === 'true'
+    if (deleted && authenticatedSession.user.role !== 'admin') {
+      return response.forbidden({ message: 'Only Admins can list deleted Production Orders.' })
+    }
+    return response.ok(await listProductionOrders(request.input('archived') === 'true', deleted))
   }
 
   async store({ request, response }: HttpContext) {
@@ -25,6 +31,22 @@ export default class ProductionOrdersController {
   async show({ params, response }: HttpContext) {
     const order = await getProductionOrder(params.orderNumber)
     if (!order) return response.notFound({ message: 'Production Order not found.' })
+    return response.ok(order)
+  }
+
+  async destroy({ params, response }: HttpContext) {
+    if (!(await deleteProductionOrder(params.orderNumber))) {
+      return response.notFound({ message: 'Active Production Order not found.' })
+    }
+    return response.noContent()
+  }
+
+  async restore({ authenticatedSession, params, response }: HttpContext) {
+    if (authenticatedSession.user.role !== 'admin') {
+      return response.forbidden({ message: 'Only Admins can restore Production Orders.' })
+    }
+    const order = await restoreProductionOrder(params.orderNumber)
+    if (!order) return response.notFound({ message: 'Deleted Production Order not found.' })
     return response.ok(order)
   }
 

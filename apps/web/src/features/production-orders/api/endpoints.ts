@@ -14,14 +14,18 @@ import {
 
 const productionOrdersPath = '/production-orders'
 
+export type ProductionOrderView = 'active' | 'archived' | 'deleted'
+
 export async function listProductionOrders(
   token: string,
   signal: AbortSignal,
-  archived: boolean,
+  view: ProductionOrderView,
 ) {
   const body = await requestProductionOrders(
     token,
-    archived ? `${productionOrdersPath}?archived=true` : productionOrdersPath,
+    view === 'active'
+      ? productionOrdersPath
+      : `${productionOrdersPath}?${view}=true`,
     {
       signal,
     },
@@ -75,6 +79,22 @@ export async function changeProductionOrderArchive(
     : unarchiveProductionOrderResponseSchema.parse(body)
 }
 
+export async function changeProductionOrderDeletion(
+  token: string,
+  number: number,
+  action: 'delete' | 'restore',
+) {
+  const path = `${productionOrdersPath}/${number}`
+  if (action === 'delete') {
+    await requestProductionOrders(token, path, { method: 'DELETE' })
+    return null
+  }
+  const body = await requestProductionOrders(token, `${path}/restore`, {
+    method: 'POST',
+  })
+  return productionOrderDetailSchema.parse(body)
+}
+
 async function requestProductionOrders(
   token: string,
   path: string,
@@ -83,7 +103,7 @@ async function requestProductionOrders(
     payload,
     signal,
   }: {
-    method?: 'GET' | 'POST' | 'PUT'
+    method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
     payload?: SaveProductionOrderRequest
     signal?: AbortSignal
   },
@@ -97,6 +117,7 @@ async function requestProductionOrders(
     body: payload && JSON.stringify(payload),
     signal,
   })
+  if (response.status === 204) return null
   const body: unknown = await response.json()
   if (!response.ok) {
     throw new ApiRequestError(

@@ -17,44 +17,122 @@ import {
   useAppShell,
   useExpireSessionOnUnauthorized,
 } from '@/features/app-shell/authenticated-app-shell'
-import { useProductionOrderList } from '@/features/production-orders/api/queries'
+import type { ProductionOrderView } from './api/endpoints'
+import { useNotice } from '@/hooks/use-notice'
+import { hasApiRequestStatus } from '@/lib/api/transport'
+import {
+  useChangeProductionOrderDeletion,
+  useProductionOrderList,
+} from '@/features/production-orders/api/queries'
 import { ProductionOrderDialog } from '@/features/production-orders/components/production-order-dialog'
 import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 
-export function ProductionOrdersPage({ archived }: { archived: boolean }) {
+const viewCopy = {
+  active: {
+    title: 'Production Orders',
+    description: 'Register one order for each sold dress or accessory.',
+    empty: 'No Production Orders registered yet.',
+  },
+  archived: {
+    title: 'Archived Production Orders',
+    description: 'Consult completed pieces and their material requirements.',
+    empty: 'No archived Production Orders.',
+  },
+  deleted: {
+    title: 'Deleted Production Orders',
+    description: 'Restore a cancelled piece and the BOM removed with it.',
+    empty: 'No deleted Production Orders.',
+  },
+}
+
+export function ProductionOrdersPage({
+  view: requestedView,
+}: {
+  view: ProductionOrderView
+}) {
   const { session } = useAppShell()
-  const orders = useProductionOrderList(session.token, archived)
+  const admin = session.user.role === 'admin'
+  const view = requestedView === 'deleted' && !admin ? 'active' : requestedView
+  const deleted = view === 'deleted'
+  const archived = view === 'archived'
+  const active = view === 'active'
+  const orders = useProductionOrderList(session.token, view)
+  const deletion = useChangeProductionOrderDeletion(session.token)
+  const notify = useNotice()
+  function changeDeletion(number: number) {
+    const label = formatProductionOrderNumber(number)
+    if (
+      !deleted &&
+      !window.confirm(`Delete Production Order ${label} and its current BOM?`)
+    )
+      return
+    const action = deleted ? 'restore' : 'delete'
+    deletion.mutate(
+      { number, action },
+      {
+        onSuccess: () =>
+          notify({
+            type: 'success',
+            title: `Production Order ${label} ${deleted ? 'restored' : 'deleted'}.`,
+          }),
+        onError: (error) => {
+          if (hasApiRequestStatus(error, 401)) return
+          if (hasApiRequestStatus(error, 403)) {
+            notify({
+              type: 'error',
+              title: `Permission denied for order ${label}.`,
+              description: `Ask an Admin to ${action} this order.`,
+            })
+            return
+          }
+          notify({
+            type: 'error',
+            title: `Could not confirm ${action} for order ${label}.`,
+            description: 'Refresh the list to check the current order status.',
+            action: {
+              label: 'Refresh list',
+              onClick: () => void orders.refetch(),
+            },
+          })
+        },
+      },
+    )
+  }
   const lifecycle = useOrderArchiveAction(
     session.token,
     'list',
     () => void orders.refetch(),
   )
   const sessionExpired = useExpireSessionOnUnauthorized(
-    orders.error ?? lifecycle.error,
+    orders.error ?? lifecycle.error ?? deletion.error,
   )
   const showActions = !archived || session.user.role === 'admin'
+  const busy = lifecycle.isPending || deletion.isPending
   const actionLabel = archived ? 'Unarchive' : 'Archive'
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={archived ? 'Archived Production Orders' : 'Production Orders'}
-        description={
-          archived
-            ? 'Consult completed pieces and their material requirements.'
-            : 'Register one order for each sold dress or accessory.'
-        }
+        title={viewCopy[view].title}
+        description={viewCopy[view].description}
         action={
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline">
               <Link
                 to="/app/production-orders"
-                search={archived ? {} : { archived: true }}
+                search={active ? { archived: true } : {}}
               >
-                {archived ? 'Active orders' : 'Archived orders'}
+                {active ? 'Archived orders' : 'Active orders'}
               </Link>
             </Button>
-            {!archived && <ProductionOrderDialog />}
+            {admin && !deleted && (
+              <Button asChild variant="outline">
+                <Link to="/app/production-orders" search={{ deleted: true }}>
+                  Deleted orders
+                </Link>
+              </Button>
+            )}
+            {active && <ProductionOrderDialog />}
           </div>
         }
       />
@@ -107,38 +185,57 @@ export function ProductionOrdersPage({ archived }: { archived: boolean }) {
                       {formatProductionOrderNumber(order.number)}
                     </TableCell>
                     <TableCell className="wrap-anywhere whitespace-normal">
-                      <Link
-                        className="font-medium underline underline-offset-4"
-                        to="/app/production-orders/$orderNumber"
-                        params={{ orderNumber: String(order.number) }}
-                      >
-                        {order.name}
-                        <span className="sr-only">
-                          , Production Order{' '}
-                          {formatProductionOrderNumber(order.number)}
-                        </span>
-                      </Link>
+                      {deleted ? (
+                        order.name
+                      ) : (
+                        <Link
+                          className="font-medium underline underline-offset-4"
+                          to="/app/production-orders/$orderNumber"
+                          params={{ orderNumber: String(order.number) }}
+                        >
+                          {order.name}
+                          <span className="sr-only">
+                            , Production Order{' '}
+                            {formatProductionOrderNumber(order.number)}
+                          </span>
+                        </Link>
+                      )}
                     </TableCell>
                     <TableCell className="wrap-anywhere whitespace-normal">
                       {order.storeReference ?? '—'}
                     </TableCell>
                     {showActions && (
                       <TableCell className="text-right">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-label={`${actionLabel} Production Order ${formatProductionOrderNumber(order.number)}`}
-                          disabled={lifecycle.isPending}
-                          onClick={() =>
-                            lifecycle.change(
-                              String(order.number),
-                              archived ? 'unarchive' : 'archive',
-                            )
-                          }
-                        >
-                          {actionLabel}
-                        </Button>
+                        {!deleted && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`${actionLabel} Production Order ${formatProductionOrderNumber(order.number)}`}
+                            disabled={busy}
+                            onClick={() =>
+                              lifecycle.change(
+                                String(order.number),
+                                archived ? 'unarchive' : 'archive',
+                              )
+                            }
+                          >
+                            {actionLabel}
+                          </Button>
+                        )}
+                        {!archived && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="ml-2"
+                            aria-label={`${deleted ? 'Restore' : 'Delete'} Production Order ${formatProductionOrderNumber(order.number)}`}
+                            disabled={busy}
+                            onClick={() => changeDeletion(order.number)}
+                          >
+                            {deleted ? 'Restore' : 'Delete'}
+                          </Button>
+                        )}
                       </TableCell>
                     )}
                   </TableRow>
@@ -151,9 +248,7 @@ export function ProductionOrdersPage({ archived }: { archived: boolean }) {
       {orders.data?.length === 0 ? (
         <Card>
           <CardContent className="text-sm text-muted-foreground">
-            {archived
-              ? 'No archived Production Orders.'
-              : 'No Production Orders registered yet.'}
+            {viewCopy[view].empty}
           </CardContent>
         </Card>
       ) : null}

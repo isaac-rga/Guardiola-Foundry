@@ -1,3 +1,4 @@
+import ProductionOrder from '#modules/production_orders/models/production_order'
 import Material from '#models/material'
 import MaterialSource from '#models/material_source'
 import Product from '#models/product'
@@ -36,7 +37,7 @@ export async function listBillsOfMaterials(
       ProductVariant.includeDeleted(variantQuery)
       variantQuery.preload('product', (productQuery) => Product.includeDeleted(productQuery))
     })
-    .preload('productionOrder')
+    .preload('productionOrder', (orderQuery) => ProductionOrder.includeDeleted(orderQuery))
     .preload('origin', (originQuery) => BillOfMaterial.includeDeleted(originQuery))
     .preload('lines', (linesQuery) => {
       linesQuery.preload('patternSet')
@@ -203,6 +204,7 @@ function normalizeCatalogSearch(value: string) {
 function resolveReadOnlyReason(
   billOfMaterials: BillOfMaterial
 ): BillOfMaterialsSummary['readOnlyReason'] {
+  if (billOfMaterials.productionOrder?.deletedAt) return 'production-order-deleted'
   if (billOfMaterials.productionOrder?.archived) return 'production-order-archived'
   if (billOfMaterials.deletedAt) return 'bom-deleted'
   if (billOfMaterials.productVariant?.deletedAt) return 'product-variant-deleted'
@@ -272,7 +274,7 @@ async function loadBillOfMaterials(
       ProductVariant.includeDeleted(variantQuery)
       variantQuery.preload('product', (productQuery) => Product.includeDeleted(productQuery))
     })
-    .preload('productionOrder')
+    .preload('productionOrder', (orderQuery) => ProductionOrder.includeDeleted(orderQuery))
     .preload('origin', (originQuery) => BillOfMaterial.includeDeleted(originQuery))
     .preload('lines', (lines) => {
       lines

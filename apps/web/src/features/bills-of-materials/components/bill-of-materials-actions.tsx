@@ -49,6 +49,10 @@ export function BillOfMaterialsActions({
     billOfMaterialsId,
   )
 
+  const orderUnavailable =
+    readOnlyReason === 'production-order-archived' ||
+    readOnlyReason === 'production-order-deleted'
+
   function openPicker(nextPicker: 'product' | 'variant') {
     association.reset()
     setPicker(nextPicker)
@@ -101,14 +105,12 @@ export function BillOfMaterialsActions({
               </DropdownMenuItem>
             </>
           ) : null}
-          {isDeleted &&
-          isAdmin &&
-          readOnlyReason !== 'production-order-archived' ? (
+          {isDeleted && isAdmin && !orderUnavailable ? (
             <DropdownMenuItem onSelect={onRestore}>
               Restore Bill of Materials
             </DropdownMenuItem>
           ) : null}
-          {!isDeleted && readOnlyReason !== 'production-order-archived' ? (
+          {!isDeleted && !orderUnavailable ? (
             <DropdownMenuItem onSelect={onDelete} variant="destructive">
               Delete Bill of Materials
             </DropdownMenuItem>

@@ -1,6 +1,8 @@
+import { SoftDelete } from '#mixins/soft_delete'
+import { compose } from '@adonisjs/core/helpers'
 import { BaseModel, column } from '@adonisjs/lucid/orm'
 
-export default class ProductionOrder extends BaseModel {
+export default class ProductionOrder extends compose(BaseModel, SoftDelete) {
   @column({ isPrimary: true })
   declare id: number
 

@@ -573,64 +573,176 @@ it.each(['table', 'detail'])(
   },
 )
 
-it('refreshes a stale order from the archive error toast without archiving again', async () => {
-  const user = userEvent.setup()
-  const session = {
-    tokenType: 'Bearer',
-    token: 'operator-token',
-    expiresAt: '2027-11-27T18:00:00.000Z',
-    user: {
-      id: 1,
-      email: 'operator@example.com',
-      role: 'operator',
-      active: true,
-    },
-  }
-  localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session))
-  const order = { number: 1042, name: 'Veil', storeReference: null }
-  let attempts = 0
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const { pathname } = new URL(String(input))
-    if (pathname === '/auth/me') return Response.json(session)
-    if (pathname === '/production-orders')
-      return Response.json(attempts ? [] : [order])
-    if (
-      pathname === '/production-orders/1042/archive' &&
-      init?.method === 'POST'
-    ) {
-      attempts++
-      return Response.json(
-        { message: 'Active Production Order not found.' },
-        { status: 404 },
-      )
+it.each(['archive', 'delete', 'restore'])(
+  'refreshes a stale order after %s without repeating the mutation',
+  async (action) => {
+    const user = userEvent.setup()
+    const session = {
+      tokenType: 'Bearer',
+      token: 'operator-token',
+      expiresAt: '2027-11-27T18:00:00.000Z',
+      user: {
+        id: 1,
+        email: 'operator@example.com',
+        role: action === 'restore' ? 'admin' : 'operator',
+        active: true,
+      },
     }
-    throw new Error(`Unexpected request: ${pathname}`)
-  })
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({
-      initialEntries: ['/app/production-orders'],
-    }),
-  })
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  )
-  await user.click(
-    await screen.findByRole('button', {
-      name: 'Archive Production Order 01042',
-    }),
-  )
-  expect(
-    await screen.findByText('Order 01042 is no longer available in this list.'),
-  ).toBeVisible()
-  expect(
-    screen.queryByText('Active Production Order not found.'),
-  ).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Refresh list' }))
-  expect(
-    await screen.findByText('No Production Orders registered yet.'),
-  ).toBeInTheDocument()
-  expect(attempts).toBe(1)
-})
+    localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session))
+    const order = { number: 1042, name: 'Veil', storeReference: null }
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    let attempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input))
+      if (pathname === '/auth/me') return Response.json(session)
+      if (pathname === '/production-orders')
+        return Response.json(attempts ? [] : [order])
+      if (
+        pathname ===
+          (action === 'delete'
+            ? '/production-orders/1042'
+            : `/production-orders/1042/${action}`) &&
+        init?.method === (action === 'delete' ? 'DELETE' : 'POST')
+      ) {
+        attempts++
+        return Response.json(
+          { message: 'Active Production Order not found.' },
+          { status: 404 },
+        )
+      }
+      throw new Error(`Unexpected request: ${pathname}`)
+    })
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({
+        initialEntries: [
+          action === 'restore'
+            ? '/app/production-orders?deleted=true'
+            : '/app/production-orders',
+        ],
+      }),
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+    await user.click(
+      await screen.findByRole('button', {
+        name: new RegExp(`^${action} Production Order 01042$`, 'i'),
+      }),
+    )
+    expect(
+      await screen.findByText(
+        action === 'archive'
+          ? 'Order 01042 is no longer available in this list.'
+          : `Could not confirm ${action} for order 01042.`,
+      ),
+    ).toBeVisible()
+    expect(
+      screen.queryByText('Active Production Order not found.'),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Refresh list' }))
+    expect(
+      await screen.findByText(
+        action === 'restore'
+          ? 'No deleted Production Orders.'
+          : 'No Production Orders registered yet.',
+      ),
+    ).toBeInTheDocument()
+    expect(attempts).toBe(1)
+  },
+)
+
+it.each(['operator', 'admin'])(
+  'removes cancelled work and exposes recovery according to the %s role',
+  async (role) => {
+    const user = userEvent.setup()
+    const session = {
+      tokenType: 'Bearer',
+      expiresAt: '2027-11-27T18:00:00.000Z',
+      user: { id: 1, email: 'staff@example.com', role, active: true },
+    }
+    localStorage.setItem(
+      AUTH_SESSION_STORAGE_KEY,
+      JSON.stringify({ ...session, token: 'staff-token' }),
+    )
+    const order = {
+      number: 1042,
+      name: 'Chapel veil',
+      storeReference: 'A-10',
+      archived: false,
+      currentImplementation: null,
+    }
+    let deleted = false
+    vi.spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me') return Response.json(session)
+      if (url.pathname === '/production-orders')
+        return Response.json(
+          (url.searchParams.get('deleted') === 'true') === deleted
+            ? [order]
+            : [],
+        )
+      if (
+        url.pathname === '/production-orders/1042' &&
+        init?.method === 'DELETE'
+      ) {
+        deleted = true
+        return new Response(null, { status: 204 })
+      }
+      if (
+        url.pathname === '/production-orders/1042/restore' &&
+        init?.method === 'POST'
+      ) {
+        deleted = false
+        return Response.json(order)
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({
+        initialEntries: ['/app/production-orders'],
+      }),
+    })
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+    const remove = await screen.findByRole('button', {
+      name: 'Delete Production Order 01042',
+    })
+    await user.click(remove)
+    expect(deleted).toBe(false)
+    await user.click(remove)
+    expect(
+      await screen.findByText('No Production Orders registered yet.'),
+    ).toBeVisible()
+    if (role === 'operator') {
+      expect(screen.queryByRole('link', { name: 'Deleted orders' })).toBeNull()
+      return
+    }
+    await user.click(screen.getByRole('link', { name: 'Deleted orders' }))
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Restore Production Order 01042',
+      }),
+    )
+    expect(
+      await screen.findByText('No deleted Production Orders.'),
+    ).toBeVisible()
+    await user.click(screen.getByRole('link', { name: 'Active orders' }))
+    expect(
+      await screen.findByRole('link', { name: /Chapel veil/ }),
+    ).toBeVisible()
+  },
+)

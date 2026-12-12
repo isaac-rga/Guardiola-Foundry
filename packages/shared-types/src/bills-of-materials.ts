@@ -5,6 +5,7 @@ export type BillOfMaterialsKind = 'template' | 'implementation'
 export type BillOfMaterialsReferenceAvailability = 'available' | 'unavailable'
 export type BillOfMaterialsReadOnlyReason =
   | 'production-order-archived'
+  | 'production-order-deleted'
   | 'bom-deleted'
   | 'product-deleted'
   | 'product-variant-deleted'

@@ -14,6 +14,35 @@ export async function findCurrentOrderImplementation(
   return implementation ? { id: implementation.publicId, name: implementation.name } : null
 }
 
+export async function deleteImplementationWithOrder(
+  number: number,
+  trx: TransactionClientContract
+) {
+  const current = await BillOfMaterial.query({ client: trx })
+    .where('productionOrderId', number)
+    .forUpdate()
+    .first()
+  if (!current) return
+  current.deletedWithOrder = true
+  await current.softDelete()
+}
+
+export async function restoreImplementationDeletedWithOrder(
+  number: number,
+  trx: TransactionClientContract
+) {
+  const query = BillOfMaterial.query({ client: trx })
+  BillOfMaterial.includeDeleted(query)
+  const deleted = await query
+    .where('productionOrderId', number)
+    .where('deletedWithOrder', true)
+    .forUpdate()
+    .first()
+  if (!deleted) return
+  deleted.deletedWithOrder = false
+  await deleted.restore()
+}
+
 export async function restoreLatestOrderImplementation(
   number: number,
   trx: TransactionClientContract

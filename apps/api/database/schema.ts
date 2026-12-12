@@ -58,7 +58,7 @@ export class BillOfMaterialsLineSchema extends BaseModel {
 }
 
 export class BillsOfMaterialSchema extends BaseModel {
-  static $columns = ['createdAt', 'createdByUserId', 'deletedAt', 'description', 'id', 'kind', 'name', 'originBillOfMaterialsId', 'productId', 'productVariantId', 'productionOrderId', 'publicId', 'updatedAt'] as const
+  static $columns = ['createdAt', 'createdByUserId', 'deletedAt', 'deletedWithOrder', 'description', 'id', 'kind', 'name', 'originBillOfMaterialsId', 'productId', 'productVariantId', 'productionOrderId', 'publicId', 'updatedAt'] as const
   $columns = BillsOfMaterialSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
@@ -66,6 +66,8 @@ export class BillsOfMaterialSchema extends BaseModel {
   declare createdByUserId: number
   @column.dateTime()
   declare deletedAt: DateTime | null
+  @column()
+  declare deletedWithOrder: boolean
   @column()
   declare description: string | null
   @column({ isPrimary: true })
@@ -327,10 +329,12 @@ export class ProductVariantSchema extends BaseModel {
 }
 
 export class ProductionOrderSchema extends BaseModel {
-  static $columns = ['archived', 'id', 'name', 'storeReference'] as const
+  static $columns = ['archived', 'deletedAt', 'id', 'name', 'storeReference'] as const
   $columns = ProductionOrderSchema.$columns
   @column()
   declare archived: boolean
+  @column.dateTime()
+  declare deletedAt: DateTime | null
   @column({ isPrimary: true })
   declare id: number
   @column()

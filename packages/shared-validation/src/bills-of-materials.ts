@@ -173,6 +173,7 @@ export const billOfMaterialsSummarySchema = z.object({
   readOnlyReason: z
     .enum([
       'production-order-archived',
+      'production-order-deleted',
       'bom-deleted',
       'product-deleted',
       'product-variant-deleted',

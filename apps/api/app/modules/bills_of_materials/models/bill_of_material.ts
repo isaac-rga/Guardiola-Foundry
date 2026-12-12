@@ -20,6 +20,9 @@ export default class BillOfMaterial extends compose(BaseModel, SoftDelete) {
   declare publicId: string
 
   @column()
+  declare deletedWithOrder: boolean
+
+  @column()
   declare kind: BillOfMaterialsKind
 
   @column({ prepare: (value: string) => value.trim() })

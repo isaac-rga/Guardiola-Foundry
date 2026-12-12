@@ -2934,15 +2934,19 @@ describe('Bills of Materials route', () => {
     expect(screen.getByRole('button', { name: 'Add BOM line' })).toBeDisabled()
   })
 
-  it.each([null, '2026-09-11T12:00:00.000Z'])(
-    'keeps an archived order Implementation consultable with deletion date %s',
-    async (deletedAt) => {
+  it.each([
+    ['archived', null],
+    ['archived', '2026-09-11T12:00:00.000Z'],
+    ['deleted', '2026-09-11T12:00:00.000Z'],
+  ])(
+    'keeps a %s order Implementation consultable with deletion date %s',
+    async (orderState, deletedAt) => {
       const user = userEvent.setup()
       const bom = {
         ...billOfMaterialsDetailFixture(),
         kind: 'implementation',
         productionOrder: { number: 1042, name: 'Finished veil' },
-        readOnlyReason: 'production-order-archived',
+        readOnlyReason: `production-order-${orderState}`,
         deletedAt,
       }
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -2965,6 +2969,10 @@ describe('Bills of Materials route', () => {
       seedStoredSession('admin')
       renderBillsOfMaterialsRoute()
       if (deletedAt) await includeDeletedBillsOfMaterials(user)
+      if (orderState === 'deleted') {
+        expect(await screen.findByText('01042 · Finished veil')).toBeVisible()
+        expect(screen.queryByRole('link', { name: /Finished veil/ })).toBeNull()
+      }
       await user.click(
         await screen.findByRole('button', { name: `Actions for ${bom.name}` }),
       )
@@ -2976,7 +2984,9 @@ describe('Bills of Materials route', () => {
       )
       expect(
         await screen.findByText(
-          'Unarchive the Production Order before editing its Bill of Materials.',
+          orderState === 'deleted'
+            ? 'Restore the deleted Production Order before working with its Bill of Materials.'
+            : 'Unarchive the Production Order before editing its Bill of Materials.',
         ),
       ).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Read only' })).toBeDisabled()

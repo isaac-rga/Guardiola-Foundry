@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import type {
   BillOfMaterialsSummary,
+  BillOfMaterialsProductionOrderReference,
   ListBillsOfMaterialsQuery,
 } from '@guardiola-foundry/shared-types'
 
@@ -246,27 +247,21 @@ export function BillsOfMaterialsCatalogPage({
                     </TableCell>
                     <TableCell className="whitespace-normal align-top">
                       {billOfMaterials.productionOrder ? (
-                        <Link
-                          className="font-medium underline-offset-4 hover:underline"
-                          to="/app/production-orders/$orderNumber"
-                          params={{
-                            orderNumber: String(
-                              billOfMaterials.productionOrder.number,
-                            ),
-                          }}
-                        >
-                          {formatProductionOrderNumber(
-                            billOfMaterials.productionOrder.number,
-                          )}{' '}
-                          · {billOfMaterials.productionOrder.name}
-                        </Link>
+                        <OrderReference
+                          order={billOfMaterials.productionOrder}
+                          deleted={
+                            billOfMaterials.readOnlyReason ===
+                            'production-order-deleted'
+                          }
+                        />
                       ) : billOfMaterials.productVariant ? (
                         <div className="space-y-1">
                           <p className="font-medium">
                             {billOfMaterials.productVariant.name}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            Product Variant · {billOfMaterials.productVariant.id}
+                            Product Variant ·{' '}
+                            {billOfMaterials.productVariant.id}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {billOfMaterials.productVariant.product.name} ·{' '}
@@ -426,5 +421,25 @@ export function BillsOfMaterialsCatalogPage({
         }}
       />
     </div>
+  )
+}
+
+function OrderReference({
+  order,
+  deleted,
+}: {
+  order: BillOfMaterialsProductionOrderReference
+  deleted: boolean
+}) {
+  const label = `${formatProductionOrderNumber(order.number)} · ${order.name}`
+  if (deleted) return <span className="font-medium">{label}</span>
+  return (
+    <Link
+      className="font-medium underline-offset-4 hover:underline"
+      to="/app/production-orders/$orderNumber"
+      params={{ orderNumber: String(order.number) }}
+    >
+      {label}
+    </Link>
   )
 }

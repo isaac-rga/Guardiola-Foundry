@@ -81,6 +81,12 @@ router
     router
       .post('/production-orders/:orderNumber/unarchive', [ProductionOrdersController, 'unarchive'])
       .where('orderNumber', router.matchers.number())
+    router
+      .delete('/production-orders/:orderNumber', [ProductionOrdersController, 'destroy'])
+      .where('orderNumber', router.matchers.number())
+    router
+      .post('/production-orders/:orderNumber/restore', [ProductionOrdersController, 'restore'])
+      .where('orderNumber', router.matchers.number())
     router.get('/bills-of-materials', [BillsOfMaterialsController, 'index'])
     router.get('/bills-of-materials/:billOfMaterialsId', [BillsOfMaterialsController, 'show'])
     router.post('/bills-of-materials', [BillsOfMaterialsController, 'store'])
