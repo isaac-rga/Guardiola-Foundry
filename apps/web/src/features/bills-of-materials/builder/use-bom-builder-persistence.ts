@@ -8,6 +8,7 @@ import type {
 } from '@guardiola-foundry/shared-types'
 import { createBillOfMaterialsRequestSchema } from '@guardiola-foundry/shared-validation'
 
+import { useAppShell } from '@/features/app-shell/authenticated-app-shell'
 import {
   useApplyBillOfMaterialsTemplate,
   useCreateBillOfMaterials,
@@ -37,6 +38,7 @@ export function useBomBuilderPersistence({
   onSaved: (saved?: BillOfMaterialsDetail) => void
   token: string
 }) {
+  const { notify } = useAppShell()
   const applicationMutation = useApplyBillOfMaterialsTemplate(
     token,
     applicationSource?.id ?? '',
@@ -87,28 +89,36 @@ export function useBomBuilderPersistence({
           ...line,
           id: lineIds[index],
         }))
+      let saved: BillOfMaterialsDetail
       if (derivationOriginId && values.kind === 'template') {
-        await derivationMutation.deriveTemplate({
+        saved = await derivationMutation.deriveTemplate({
           name: values.name,
           productId: values.productId,
         })
       } else if (applicationSource && values.kind === 'implementation') {
-        await applicationMutation.mutateAsync({
+        saved = await applicationMutation.mutateAsync({
           name: values.name,
           productionOrderNumber: values.productionOrderNumber,
           lines: linesWithIds(),
         })
       } else if (existing) {
-        const saved = await updateMutation.updateBillOfMaterials({
+        saved = await updateMutation.updateBillOfMaterials({
           updatedAt: existing.updatedAt,
           name: values.name,
           description: values.description,
           lines: linesWithIds(),
         })
+      } else {
+        saved = await createMutation.createBillOfMaterials(values)
+      }
+      const kind = saved.kind === 'template' ? 'Template' : 'Implementation'
+      notify({
+        type: 'success',
+        title: `BOM ${kind} ${saved.name} ${existing ? 'saved' : 'created'}.`,
+      })
+      if (existing) {
         onSaved(saved)
         return
-      } else {
-        await createMutation.createBillOfMaterials(values)
       }
       form.reset(values)
       allowNavigation.current = true
@@ -137,6 +147,8 @@ export function useBomBuilderPersistence({
       createMutation.isSaving ||
       derivationMutation.isSaving ||
       updateMutation.isSaving,
+    submittedName:
+      derivationMutation.submittedName ?? createMutation.submittedName,
     saveError:
       applicationMutation.error ??
       derivationMutation.saveError ??

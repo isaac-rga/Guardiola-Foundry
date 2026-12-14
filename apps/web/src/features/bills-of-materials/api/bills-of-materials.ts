@@ -69,9 +69,18 @@ export function useBillsOfMaterials(
   }
 }
 
-export function useCheckBomCatalog(token: string) {
+export function useCheckBomCatalog(token: string, recordId?: string) {
+  const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => listBillsOfMaterials(token),
+    mutationFn: async () => {
+      if (!recordId) return (await listBillsOfMaterials(token)).billsOfMaterials
+      const current = await queryClient.fetchQuery({
+        queryKey: [...billsOfMaterialsQueryKey, recordId],
+        queryFn: () => getBillOfMaterials(token, recordId),
+        staleTime: 0,
+      })
+      return [current]
+    },
   })
 }
 
@@ -131,6 +140,7 @@ export function useCreateBillOfMaterials(token: string) {
 
   return {
     createBillOfMaterials: mutation.mutateAsync,
+    submittedName: mutation.variables?.name,
     isSaving: mutation.isPending,
     saveError: mutation.error,
   }
@@ -244,6 +254,7 @@ export function useDeriveBillOfMaterialsTemplate(
     isSaving: mutation.isPending,
     saveError: mutation.error,
     submittedCatalog: mutation.variables?.catalog,
+    submittedName: mutation.variables?.name,
     clearSaveError: mutation.reset,
   }
 }

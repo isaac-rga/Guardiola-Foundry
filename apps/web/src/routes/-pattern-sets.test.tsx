@@ -124,6 +124,15 @@ describe('Pattern Set catalog route', () => {
     })
     expect(await screen.findByText('Cape patterns')).toBeInTheDocument()
 
+    expect(
+      await screen.findAllByText('Pattern Set Cape patterns created.'),
+    ).toHaveLength(1)
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Create Pattern Set' }),
+      ).toHaveFocus(),
+    )
     const originalRow = screen
       .getByText('Skirt patterns')
       .closest('tr') as HTMLTableRowElement
@@ -136,6 +145,10 @@ describe('Pattern Set catalog route', () => {
       await screen.findByText('Skirt patterns revised'),
     ).toBeInTheDocument()
 
+    expect(
+      await screen.findAllByText('Pattern Set Skirt patterns revised saved.'),
+    ).toHaveLength(1)
+
     const revisedRow = screen
       .getByText('Skirt patterns revised')
       .closest('tr') as HTMLTableRowElement
@@ -146,6 +159,14 @@ describe('Pattern Set catalog route', () => {
       ),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Retire Pattern Set' }))
+    expect(
+      await screen.findAllByText('Pattern Set Skirt patterns revised retired.'),
+    ).toHaveLength(1)
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Create Pattern Set' }),
+      ).toHaveFocus(),
+    )
     await waitFor(() =>
       expect(
         screen.queryByText('Skirt patterns revised'),
@@ -228,6 +249,12 @@ describe('Pattern Set catalog route', () => {
         screen.queryByRole('button', { name: 'Restore' }),
       ).not.toBeInTheDocument(),
     )
+    expect(
+      await screen.findAllByText('Pattern Set Archived pattern restored.'),
+    ).toHaveLength(1)
+    expect(
+      screen.getByRole('button', { name: 'Create Pattern Set' }),
+    ).toHaveFocus()
     expect(screen.getByText('Archived pattern')).toBeInTheDocument()
   })
 
@@ -431,6 +458,169 @@ describe('Pattern Set catalog route', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
+  it('checks an uncertain save inside the editor without replacing the draft', async () => {
+    const user = userEvent.setup()
+    let attempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me')
+        return jsonResponse(sessionFixture('operator'))
+      if (init?.method === 'POST') {
+        attempts++
+        throw new TypeError('Lost response')
+      }
+      if (url.pathname === '/pattern-sets')
+        return jsonResponse({
+          patternSets: attempts ? [patternSetFixture()] : [],
+        })
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+    seedStoredSession('operator')
+    renderPatternSetsRoute()
+    await user.click(
+      await screen.findByRole('button', { name: 'Create Pattern Set' }),
+    )
+    await user.type(screen.getByLabelText('Pattern Set name'), 'Skirt patterns')
+    await user.click(screen.getByRole('button', { name: 'Save Pattern Set' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Could not confirm the save.',
+    )
+    await user.click(dialog.getByRole('button', { name: 'Check catalog' }))
+    expect(
+      await dialog.findByText(/Skirt patterns · PS-BASE01 · Active/),
+    ).toBeVisible()
+    expect(dialog.getByLabelText('Pattern Set name')).toHaveValue(
+      'Skirt patterns',
+    )
+    expect(attempts).toBe(1)
+  })
+
+  it('checks the catalog after a lost restore response without restoring twice', async () => {
+    const user = userEvent.setup()
+    let attempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me')
+        return jsonResponse(sessionFixture('admin'))
+      if (url.pathname === '/pattern-sets')
+        return jsonResponse({
+          patternSets: [
+            patternSetFixture({
+              status: attempts === 2 ? 'active' : 'retired',
+            }),
+          ],
+        })
+      if (init?.method === 'POST') {
+        attempts++
+        if (attempts === 1)
+          return jsonResponse({ message: 'Access denied' }, { status: 403 })
+        throw new TypeError('Network error')
+      }
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+    seedStoredSession('admin')
+    renderPatternSetsRoute('/app/pattern-sets?includeRetired=true')
+    await user.click(await screen.findByRole('button', { name: 'Restore' }))
+    expect(
+      await screen.findByText('Could not restore Skirt patterns.'),
+    ).toBeVisible()
+    expect(screen.getByText('Access denied')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(
+      await screen.findByText(
+        'Could not confirm restoration of Skirt patterns.',
+      ),
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Check catalog' }))
+    expect(await screen.findByText('Active')).toBeVisible()
+    expect(attempts).toBe(2)
+  })
+
+  it('reports failed retirement checks by toast and a rejected retirement in its dialog', async () => {
+    const user = userEvent.setup()
+    let usageAvailable = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me')
+        return jsonResponse(sessionFixture('operator'))
+      if (url.pathname === '/pattern-sets')
+        return jsonResponse({ patternSets: [patternSetFixture()] })
+      if (url.pathname.endsWith('/usage')) {
+        return usageAvailable
+          ? jsonResponse({
+              billOfMaterialsLineCount: 0,
+              billOfMaterialsCount: 0,
+            })
+          : jsonResponse({ message: 'Usage unavailable' }, { status: 503 })
+      }
+      if (init?.method === 'DELETE')
+        return jsonResponse({ message: 'Already retired' }, { status: 409 })
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+    seedStoredSession('operator')
+    renderPatternSetsRoute()
+    await user.click(await screen.findByRole('button', { name: 'Retire' }))
+    expect(
+      await screen.findByText('Could not check usage for Skirt patterns.'),
+    ).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    usageAvailable = true
+    await user.click(screen.getByRole('button', { name: 'Retire' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Retire Pattern Set' }),
+    )
+    expect(
+      await within(screen.getByRole('dialog')).findByRole('alert'),
+    ).toHaveTextContent('Already retired')
+  })
+
+  it('keeps usage errors in the editor and rejected edits in the confirmation with the draft intact', async () => {
+    const user = userEvent.setup()
+    let usageAvailable = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me')
+        return jsonResponse(sessionFixture('operator'))
+      if (url.pathname === '/pattern-sets')
+        return jsonResponse({ patternSets: [patternSetFixture()] })
+      if (url.pathname.endsWith('/usage')) {
+        return usageAvailable
+          ? jsonResponse({
+              billOfMaterialsLineCount: 1,
+              billOfMaterialsCount: 1,
+            })
+          : jsonResponse({ message: 'Usage unavailable' }, { status: 503 })
+      }
+      if (init?.method === 'PUT')
+        return jsonResponse({ message: 'Name already taken' }, { status: 409 })
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+    seedStoredSession('operator')
+    renderPatternSetsRoute()
+    await user.click(await screen.findByRole('button', { name: 'Edit' }))
+    await user.type(screen.getByLabelText('Pattern Set name'), ' revised')
+    await user.click(screen.getByRole('button', { name: 'Save Pattern Set' }))
+    expect(
+      await within(screen.getByRole('dialog')).findByRole('alert'),
+    ).toHaveTextContent('Usage unavailable')
+    usageAvailable = true
+    await user.click(screen.getByRole('button', { name: 'Save Pattern Set' }))
+    const confirmation = await screen.findByRole('dialog', {
+      name: 'Edit referenced Pattern Set?',
+    })
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Confirm edit' }),
+    )
+    expect(await within(confirmation).findByRole('alert')).toHaveTextContent(
+      'Name already taken',
+    )
+    await user.keyboard('{Escape}')
+    expect(await screen.findByLabelText('Pattern Set name')).toHaveValue(
+      'Skirt patterns revised',
+    )
+  })
+
   it('confirms the current BOM impact before editing or retiring a referenced Pattern Set', async () => {
     const user = userEvent.setup()
     const mutations: string[] = []
@@ -487,6 +677,10 @@ describe('Pattern Set catalog route', () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Confirm edit' }))
     await waitFor(() => expect(mutations).toEqual(['edit']))
+
+    expect(
+      await screen.findAllByText('Pattern Set Revised patterns saved.'),
+    ).toHaveLength(1)
 
     const revisedRow = (await screen.findByText('Revised patterns')).closest(
       'tr',

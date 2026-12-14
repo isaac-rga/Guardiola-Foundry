@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { AlertTriangleIcon, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import type {
   PatternSet,
@@ -44,7 +44,8 @@ import {
   useAppShell,
   useExpireSessionOnUnauthorized,
 } from '@/features/app-shell/authenticated-app-shell'
-import { hasApiRequestStatus } from '@/lib/api/transport'
+import { useNotice } from '@/hooks/use-notice'
+import { ApiRequestError, hasApiRequestStatus } from '@/lib/api/transport'
 import { usePatternSets } from './api/queries'
 
 const emptyValues: PatternSetMutationRequest = {
@@ -66,6 +67,8 @@ export function PatternSetsPage({
   onIncludeRetiredChange,
 }: PatternSetsPageProps) {
   const { session } = useAppShell()
+  const createButton = useRef<HTMLButtonElement>(null)
+  const notify = useNotice()
   const isAdmin = session.user.role === 'admin'
   const includeRetiredInCatalog = isAdmin && includeRetired
 
@@ -75,6 +78,7 @@ export function PatternSetsPage({
     }
   }, [includeRetired, isAdmin, onIncludeRetiredChange])
 
+  const [usageError, setUsageError] = useState<string | null>(null)
   const [editing, setEditing] = useState<PatternSet | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [pendingEdit, setPendingEdit] = useState<{
@@ -88,12 +92,16 @@ export function PatternSetsPage({
   const {
     patternSets,
     isLoading,
+    checkCatalog,
     loadError,
     recoverDefault,
     isSaving,
     isChangingStatus,
+    resetSave,
+    submittedName,
     saveError,
-    statusError,
+    resetRetire,
+    retireError,
     savePatternSet,
     getUsageImpact,
     retirePatternSet,
@@ -117,12 +125,16 @@ export function PatternSetsPage({
   })
 
   const openCreate = () => {
+    resetSave()
+    setUsageError(null)
     setEditing(null)
     form.reset(emptyValues)
     setFormOpen(true)
   }
 
   const openEdit = (patternSet: PatternSet) => {
+    resetSave()
+    setUsageError(null)
     setEditing(patternSet)
     form.reset({
       name: patternSet.name,
@@ -132,18 +144,104 @@ export function PatternSetsPage({
     setFormOpen(true)
   }
 
-  const submit = form.handleSubmit(async (values) => {
+  async function save(values: PatternSetMutationRequest) {
+    const saved = await savePatternSet({ current: editing, values })
+    notify({
+      type: 'success',
+      title: `Pattern Set ${saved.name} ${editing ? 'saved' : 'created'}.`,
+    })
+    setFormOpen(false)
+    setPendingEdit(null)
+  }
+
+  async function restore(patternSet: PatternSet) {
     try {
-      if (editing) {
+      const restored = await restorePatternSet(patternSet.id)
+      notify({
+        type: 'success',
+        title: `Pattern Set ${restored.name} restored.`,
+      })
+      createButton.current?.focus()
+    } catch (error) {
+      if (isRejection(error)) {
+        notify({
+          type: 'error',
+          title: `Could not restore ${patternSet.name}.`,
+          description: error.message,
+        })
+      } else {
+        notify({
+          type: 'error',
+          title: `Could not confirm restoration of ${patternSet.name}.`,
+          description: 'Check the catalog before trying again.',
+          action: {
+            label: 'Check catalog',
+            onClick: () => void checkCatalog(),
+          },
+        })
+      }
+    }
+  }
+
+  async function beginRetirement(patternSet: PatternSet) {
+    try {
+      resetRetire()
+      setRetiring({
+        patternSet,
+        impact: await getUsageImpact(patternSet.id),
+      })
+    } catch (error) {
+      notify({
+        type: 'error',
+        title: `Could not check usage for ${patternSet.name}.`,
+        description: error instanceof Error ? error.message : 'Try again.',
+      })
+    }
+  }
+
+  function focusCatalog(event: Event) {
+    event.preventDefault()
+    if (
+      document.activeElement === document.body ||
+      (event.target instanceof HTMLElement &&
+        event.target.contains(document.activeElement))
+    ) {
+      createButton.current?.focus()
+    }
+  }
+
+  const formError = usageError ?? saveError
+  const saveFeedback = formError && (
+    <PatternSetError
+      error={formError}
+      action="save"
+      id={editing?.id}
+      name={submittedName}
+      checkCatalog={checkCatalog}
+    />
+  )
+
+  const submit = form.handleSubmit(async (values) => {
+    if (editing) {
+      try {
         const impact = await getUsageImpact(editing.id)
+        setUsageError(null)
         if (impact.billOfMaterialsLineCount > 0) {
           setPendingEdit({ values, impact })
           setFormOpen(false)
           return
         }
+      } catch (error) {
+        setUsageError(
+          error instanceof Error
+            ? error.message
+            : 'Unable to check Pattern Set usage.',
+        )
+        return
       }
-      await savePatternSet({ current: editing, values })
-      setFormOpen(false)
+    }
+    try {
+      await save(values)
     } catch {
       // Mutation error remains visible while the draft stays open.
     }
@@ -154,7 +252,11 @@ export function PatternSetsPage({
       <PageHeader
         title="Pattern Sets"
         description="Maintain reusable construction patterns and their width-based quantity evidence."
-        action={<Button onClick={openCreate}>Create Pattern Set</Button>}
+        action={
+          <Button ref={createButton} onClick={openCreate}>
+            Create Pattern Set
+          </Button>
+        }
       />
 
       <Card>
@@ -198,7 +300,6 @@ export function PatternSetsPage({
           {loadError && !isForbidden && !isUnauthorized ? (
             <p role="alert">{loadError.message}</p>
           ) : null}
-          {statusError ? <p role="alert">{statusError.message}</p> : null}
           {!isLoading && !loadError && patternSets.length === 0 ? (
             <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
               {includeRetiredInCatalog
@@ -277,16 +378,7 @@ export function PatternSetsPage({
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={async () => {
-                                try {
-                                  setRetiring({
-                                    patternSet,
-                                    impact: await getUsageImpact(patternSet.id),
-                                  })
-                                } catch {
-                                  // The impact request error remains query-owned.
-                                }
-                              }}
+                              onClick={() => beginRetirement(patternSet)}
                             >
                               Retire
                             </Button>
@@ -296,13 +388,7 @@ export function PatternSetsPage({
                             variant="outline"
                             size="sm"
                             disabled={isChangingStatus}
-                            onClick={async () => {
-                              try {
-                                await restorePatternSet(patternSet.id)
-                              } catch {
-                                // Mutation error remains visible in the catalog.
-                              }
-                            }}
+                            onClick={() => restore(patternSet)}
                           >
                             <RotateCcw /> Restore
                           </Button>
@@ -318,7 +404,10 @@ export function PatternSetsPage({
       </Card>
 
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent
+          onCloseAutoFocus={focusCatalog}
+          className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+        >
           <DialogHeader>
             <DialogTitle>
               {editing ? 'Edit Pattern Set' : 'Create Pattern Set'}
@@ -463,7 +552,7 @@ export function PatternSetsPage({
                 ))}
               </div>
 
-              {saveError ? <p role="alert">{saveError.message}</p> : null}
+              {saveFeedback}
               <DialogFooter>
                 <Button
                   type="button"
@@ -484,10 +573,13 @@ export function PatternSetsPage({
       <Dialog
         open={Boolean(pendingEdit)}
         onOpenChange={(open) => {
-          if (!open) setPendingEdit(null)
+          if (!open) {
+            setPendingEdit(null)
+            setFormOpen(true)
+          }
         }}
       >
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={focusCatalog}>
           <DialogHeader>
             <DialogTitle>Edit referenced Pattern Set?</DialogTitle>
             <DialogDescription>
@@ -501,6 +593,7 @@ export function PatternSetsPage({
               </span>
             </DialogDescription>
           </DialogHeader>
+          {saveFeedback}
           <DialogFooter>
             <Button
               variant="outline"
@@ -516,11 +609,7 @@ export function PatternSetsPage({
               onClick={async () => {
                 if (!pendingEdit || !editing) return
                 try {
-                  await savePatternSet({
-                    current: editing,
-                    values: pendingEdit.values,
-                  })
-                  setPendingEdit(null)
+                  await save(pendingEdit.values)
                 } catch {
                   // Mutation error remains available to the form workflow.
                 }
@@ -538,7 +627,7 @@ export function PatternSetsPage({
           if (!open) setRetiring(null)
         }}
       >
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={focusCatalog}>
           <DialogHeader>
             <DialogTitle>Retire Pattern Set?</DialogTitle>
             <DialogDescription>
@@ -547,6 +636,14 @@ export function PatternSetsPage({
                 : `Retire ${retiring?.patternSet.name}? Its identity, description, and proposals will be preserved.`}
             </DialogDescription>
           </DialogHeader>
+          {retireError && (
+            <PatternSetError
+              error={retireError}
+              action="retirement"
+              id={retiring?.patternSet.id}
+              checkCatalog={checkCatalog}
+            />
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setRetiring(null)}>
               Cancel
@@ -557,9 +654,13 @@ export function PatternSetsPage({
                 if (!retiring) return
                 try {
                   await retirePatternSet(retiring.patternSet.id)
+                  notify({
+                    type: 'success',
+                    title: `Pattern Set ${retiring.patternSet.name} retired.`,
+                  })
                   setRetiring(null)
                 } catch {
-                  // Mutation error is rendered above the catalog.
+                  // Keep the confirmation open with the rejection.
                 }
               }}
             >
@@ -569,5 +670,89 @@ export function PatternSetsPage({
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function PatternSetError({
+  error,
+  action,
+  id,
+  name,
+  checkCatalog,
+}: {
+  error: Error | string
+  action: 'save' | 'retirement'
+  id?: string
+  name?: string
+  checkCatalog: ReturnType<typeof usePatternSets>['checkCatalog']
+}) {
+  const [result, setResult] = useState<PatternSet | string | null>(null)
+  const message =
+    typeof error === 'string'
+      ? error
+      : isRejection(error)
+        ? error.message
+        : null
+
+  async function check() {
+    const response = await checkCatalog()
+    if (response.isError) {
+      setResult('Could not check the catalog. Try checking again.')
+      return
+    }
+    const match = response.data?.patternSets.find((item) =>
+      id ? item.id === id : item.name === name,
+    )
+    setResult(match ?? 'No matching Pattern Set in this catalog view.')
+  }
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-2xl border border-destructive/20 bg-destructive/8 p-3 text-sm text-destructive"
+    >
+      <AlertTriangleIcon
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0"
+      />
+      <div className="min-w-0 wrap-anywhere">
+        {message ?? (
+          <>
+            <p className="font-semibold">Could not confirm the {action}.</p>
+            <p>Check the catalog before trying again.</p>
+            <Button type="button" variant="link" onClick={check}>
+              Check catalog
+            </Button>
+            {typeof result === 'string' ? (
+              <p>{result}</p>
+            ) : (
+              result && (
+                <>
+                  <p>
+                    {result.name} · {result.id} ·{' '}
+                    {result.status === 'active' ? 'Active' : 'Retired'}
+                  </p>
+                  <p>{result.description}</p>
+                  {result.quantityProposals.map((proposal) => (
+                    <p key={proposal.assumedWidthCm}>
+                      {proposal.assumedWidthCm} cm → {proposal.quantityMeters} m{' '}
+                      {proposal.evidenceNote}
+                    </p>
+                  ))}
+                </>
+              )
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function isRejection(error: unknown): error is ApiRequestError {
+  return (
+    error instanceof ApiRequestError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408
   )
 }

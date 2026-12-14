@@ -134,8 +134,9 @@ export async function retirePatternSet(
   })
   if (response.status === 204) return
   const body = await response.json()
-  throw new Error(
+  throw new ApiRequestError(
     getResponseErrorMessage(body, 'Unable to retire Pattern Set.'),
+    response.status,
   )
 }
 
@@ -152,8 +153,9 @@ export async function restorePatternSet(
   )
   const body = await response.json()
   if (!response.ok)
-    throw new Error(
+    throw new ApiRequestError(
       getResponseErrorMessage(body, 'Unable to restore Pattern Set.'),
+      response.status,
     )
   return patternSetSchema.parse(body)
 }
@@ -174,8 +176,9 @@ async function mutatePatternSet(
   })
   const body = await response.json()
   if (!response.ok)
-    throw new Error(
+    throw new ApiRequestError(
       getResponseErrorMessage(body, 'Unable to save Pattern Set.'),
+      response.status,
     )
   return patternSetSchema.parse(body)
 }
