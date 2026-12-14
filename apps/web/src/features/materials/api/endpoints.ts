@@ -129,8 +129,9 @@ export async function linkMaterialSource(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(
+    throw new ApiRequestError(
       getResponseErrorMessage(body, 'Unable to link Source to Material.'),
+      response.status,
     )
   }
 
@@ -156,8 +157,9 @@ export async function unlinkMaterialSource(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(
+    throw new ApiRequestError(
       getResponseErrorMessage(body, 'Unable to unlink Source from Material.'),
+      response.status,
     )
   }
 
@@ -185,8 +187,9 @@ export async function replacePreferredSource(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(
+    throw new ApiRequestError(
       getResponseErrorMessage(body, 'Unable to replace the Preferred Source.'),
+      response.status,
     )
   }
 

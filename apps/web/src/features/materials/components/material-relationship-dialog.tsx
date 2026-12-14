@@ -3,8 +3,8 @@ import type {
   MaterialSourceRelationshipSummary,
 } from '@guardiola-foundry/shared-types'
 import { Link } from '@tanstack/react-router'
-import { ArrowRightIcon } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowRightIcon, CircleAlertIcon } from 'lucide-react'
+import { useRef, useState } from 'react'
 
 import { StatusBadge } from '@/components/app/status-badge'
 import { Button } from '@/components/ui/button'
@@ -30,6 +30,7 @@ import {
   useReplacePreferredSource,
   useUnlinkMaterialSource,
 } from '@/features/materials/api/queries'
+import { ApiRequestError } from '@/lib/api/transport'
 import { useSourceDetail, useSourceList } from '@/features/sources/api/queries'
 
 export function MaterialRelationshipDialog({
@@ -69,7 +70,7 @@ function MaterialRelationshipContent({ materialId }: { materialId: string }) {
       ) : null}
 
       {!materialQuery.isLoading &&
-      (materialQuery.isError || !materialQuery.data) ? (
+      !materialQuery.data ? (
         <>
           <DialogHeader>
             <DialogTitle>Material relationships</DialogTitle>
@@ -92,7 +93,10 @@ function MaterialRelationshipContent({ materialId }: { materialId: string }) {
       ) : null}
 
       {materialQuery.data ? (
-        <MaterialRelationshipRecord material={materialQuery.data.material} />
+        <MaterialRelationshipRecord
+          material={materialQuery.data.material}
+          onCheck={async () => (await materialQuery.refetch()).isSuccess}
+        />
       ) : null}
     </DialogContent>
   )
@@ -100,10 +104,14 @@ function MaterialRelationshipContent({ materialId }: { materialId: string }) {
 
 function MaterialRelationshipRecord({
   material,
+  onCheck,
 }: {
   material: MaterialDetail
+  onCheck: () => Promise<boolean>
 }) {
-  const { session } = useAppShell()
+  const { session, notify } = useAppShell()
+  const preferredHeading = useRef<HTMLHeadingElement>(null)
+  const linkButton = useRef<HTMLButtonElement>(null)
   const [showLinkPanel, setShowLinkPanel] = useState(false)
   const unlinkMutation = useUnlinkMaterialSource(session.token, material.id)
   const replacePreferredMutation = useReplacePreferredSource(session.token, material.id)
@@ -156,6 +164,7 @@ function MaterialRelationshipRecord({
 
       <div className="grid gap-4 lg:grid-cols-3">
         <RelationshipGroup
+          headingRef={preferredHeading}
           label="Preferred Source"
           sources={preferredSources}
         />
@@ -165,7 +174,10 @@ function MaterialRelationshipRecord({
           isUnlinking={unlinkMutation.isPending}
           isReplacingPreferred={replacePreferredMutation.isPending}
           onMakePreferred={(source) => {
-            replacePreferredMutation.mutate({ sourceId: source.id })
+            replacePreferredMutation.mutate(
+              { sourceId: source.id },
+              { onSuccess: () => preferredHeading.current?.focus() },
+            )
           }}
           onUnlink={(source) => {
             if (
@@ -176,21 +188,37 @@ function MaterialRelationshipRecord({
               return
             }
 
-            unlinkMutation.mutate(source.id)
+            unlinkMutation.mutate(source.id, {
+              onSuccess: () => {
+                linkButton.current?.focus()
+                notify({
+                  type: 'success',
+                  title: `Unlinked ${source.name} from ${material.name}.`,
+                })
+              },
+            })
           }}
-        />
+        >
+          {unlinkMutation.isError ? (
+            <RelationshipError
+              action="unlink"
+              error={unlinkMutation.error}
+              onCheck={onCheck}
+            />
+          ) : null}
+          {replacePreferredMutation.isError ? (
+            <RelationshipError
+              action="Preferred Source replacement"
+              error={replacePreferredMutation.error}
+              onCheck={onCheck}
+            />
+          ) : null}
+        </RelationshipGroup>
         <RelationshipGroup
           label="Historical relationships"
           sources={historicalRelationships}
         />
       </div>
-
-      {unlinkMutation.isError ? (
-        <RelationshipError error={unlinkMutation.error} />
-      ) : null}
-      {replacePreferredMutation.isError ? (
-        <RelationshipError error={replacePreferredMutation.error} />
-      ) : null}
 
       <section className="space-y-3 rounded-2xl border border-border/70 bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -205,6 +233,7 @@ function MaterialRelationshipRecord({
           <Button
             type="button"
             variant="outline"
+            ref={linkButton}
             onClick={() => setShowLinkPanel((visible) => !visible)}
           >
             {showLinkPanel ? 'Cancel linking' : 'Link existing Source'}
@@ -213,7 +242,12 @@ function MaterialRelationshipRecord({
         {showLinkPanel ? (
           <LinkSourcePanel
             material={material}
-            onLinked={() => setShowLinkPanel(false)}
+            onCheck={onCheck}
+            onLinked={(sourceName) => {
+              setShowLinkPanel(false)
+              linkButton.current?.focus()
+              notify({ type: 'success', title: `Linked ${sourceName} to ${material.name}.` })
+            }}
           />
         ) : null}
       </section>
@@ -247,6 +281,8 @@ function IdentityField({
 }
 
 function RelationshipGroup({
+  children,
+  headingRef,
   isReplacingPreferred = false,
   isUnlinking = false,
   label,
@@ -254,6 +290,8 @@ function RelationshipGroup({
   onUnlink,
   sources,
 }: {
+  children?: React.ReactNode
+  headingRef?: React.Ref<HTMLHeadingElement>
   isReplacingPreferred?: boolean
   isUnlinking?: boolean
   label: string
@@ -266,7 +304,9 @@ function RelationshipGroup({
       aria-label={label}
       className="space-y-3 rounded-2xl border border-border/70 bg-card p-4"
     >
-      <h3 className="text-sm font-semibold text-foreground">{label}</h3>
+      <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-foreground">
+        {label}
+      </h3>
       {sources.length === 0 ? (
         <p className="text-sm text-muted-foreground">None</p>
       ) : (
@@ -349,25 +389,31 @@ function RelationshipGroup({
           </div>
         ))
       )}
+      {children}
     </section>
   )
 }
 
 function LinkSourcePanel({
   material,
+  onCheck,
   onLinked,
 }: {
   material: MaterialDetail
-  onLinked: () => void
+  onCheck: () => Promise<boolean>
+  onLinked: (sourceName: string) => void
 }) {
   const { session } = useAppShell()
-  const [sourceId, setSourceId] = useState<string>()
+  const [sourceId, setSourceId] = useState('')
   const [vendorShadeId, setVendorShadeId] = useState('none')
   const sourceListQuery = useSourceList(session.token, {})
   const linkMutation = useLinkMaterialSource(session.token, material.id)
   const linkedSourceIds = new Set(material.sourceRelationships.map((source) => source.id))
   const eligibleSources =
     sourceListQuery.data?.sources.filter((source) => !linkedSourceIds.has(source.id)) ?? []
+
+  const linkedSelection = material.sourceRelationships.find((source) => source.id === sourceId)
+  const selectedSource = eligibleSources.find((source) => source.id === sourceId)
 
   const selectSource = (nextSourceId: string) => {
     setSourceId(nextSourceId)
@@ -388,6 +434,11 @@ function LinkSourcePanel({
             <SelectValue placeholder="Select an Active Source" />
           </SelectTrigger>
           <SelectContent>
+            {linkedSelection ? (
+              <SelectItem disabled value={linkedSelection.id}>
+                {linkedSelection.name} · Already linked
+              </SelectItem>
+            ) : null}
             {eligibleSources.map((source) => (
               <SelectItem key={source.id} value={source.id}>
                 {source.name} · {source.vendor}
@@ -421,23 +472,27 @@ function LinkSourcePanel({
 
       {linkMutation.isError ? (
         <div className="sm:col-span-2">
-          <RelationshipError error={linkMutation.error} />
+          <RelationshipError
+            action="link"
+            error={linkMutation.error}
+            onCheck={onCheck}
+          />
         </div>
       ) : null}
 
       <div className="sm:col-span-2">
         <Button
           type="button"
-          disabled={!sourceId || linkMutation.isPending}
+          disabled={!selectedSource || linkMutation.isPending}
           onClick={() => {
-            if (!sourceId) return
+            if (!selectedSource) return
 
             linkMutation.mutate(
               {
-                sourceId,
+                sourceId: selectedSource.id,
                 vendorShadeId: vendorShadeId === 'none' ? null : Number(vendorShadeId),
               },
-              { onSuccess: onLinked },
+              { onSuccess: () => onLinked(selectedSource.name) },
             )
           }}
         >
@@ -488,14 +543,55 @@ function VendorShadeSelect({
   )
 }
 
-function RelationshipError({ error }: { error: unknown }) {
+function RelationshipError({
+  action,
+  error,
+  onCheck,
+}: {
+  action?: string
+  error: unknown
+  onCheck?: () => Promise<boolean>
+}) {
+  const [check, setCheck] = useState<'idle' | 'checking' | 'failed' | 'refreshed'>('idle')
+  const rejected = error instanceof ApiRequestError && error.status < 500 && error.status !== 408
+
   return (
-    <p
-      className="rounded-xl border border-destructive/20 bg-destructive/8 px-3 py-2 text-sm text-destructive"
-      role="alert"
-    >
-      {error instanceof Error ? error.message : 'Unable to update Source relationships.'}
-    </p>
+    <div className="space-y-2">
+      <div
+        className="flex items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/8 p-3 text-sm text-destructive"
+        role="alert"
+      >
+        <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        {onCheck && !rejected ? (
+          <div>
+            <p className="font-semibold">Could not confirm the {action}.</p>
+            {error instanceof ApiRequestError ? <p>{error.message}</p> : null}
+            <p>Check the current relationships before retrying.</p>
+          </div>
+        ) : (
+          error instanceof Error ? error.message : 'Unable to update Source relationships.'
+        )}
+      </div>
+      {onCheck && !rejected ? (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={check === 'checking'}
+            onClick={async () => {
+              setCheck('checking')
+              setCheck((await onCheck()) ? 'refreshed' : 'failed')
+            }}
+          >
+            Check relationships
+          </Button>
+          <p role="status" className="text-sm">
+            {check === 'refreshed' && 'Relationships refreshed. Review them before retrying.'}
+            {check === 'failed' && 'Could not refresh relationships. Check again.'}
+          </p>
+        </>
+      ) : null}
+    </div>
   )
 }
 

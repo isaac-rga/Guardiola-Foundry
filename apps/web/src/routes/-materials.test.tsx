@@ -518,6 +518,8 @@ describe('materials route', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Link Source' }))
 
     expect(await within(dialog).findByText('White Chantilly Lace')).toBeInTheDocument()
+    expect(await screen.findAllByText('Linked White Chantilly Lace to Ivory Silk Crepe.')).toHaveLength(1)
+    expect(within(dialog).getByRole('button', { name: 'Link existing Source' })).toHaveFocus()
     expect(within(dialog).getByText('Vendor Shade: White 41')).toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: /create source/i })).not.toBeInTheDocument()
     expect(fetchSpy).toHaveBeenCalledWith(
@@ -566,6 +568,8 @@ describe('materials route', () => {
     )
 
     await user.click(unlinkButton)
+    expect(await screen.findAllByText('Unlinked Ivory Crepe Backup from Ivory Silk Crepe.')).toHaveLength(1)
+    expect(within(dialog).getByRole('button', { name: 'Link existing Source' })).toHaveFocus()
     await waitFor(() =>
       expect(within(dialog).queryByText('Ivory Crepe Backup')).not.toBeInTheDocument(),
     )
@@ -611,6 +615,7 @@ describe('materials route', () => {
       expect(within(dialog).getByRole('region', { name: 'Preferred Source' })).toHaveTextContent(
         'Ivory Crepe Backup',
       )
+      expect(within(dialog).getByRole('heading', { name: 'Preferred Source' })).toHaveFocus()
       expect(sourceListRequests).toBe(2)
     })
     const materialRow = within(screen.getByRole('table', { hidden: true })).getByRole('row', {
@@ -671,7 +676,8 @@ describe('materials route', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Ivory Silk Crepe' })
     await user.click(within(dialog).getByRole('button', { name: 'Make Ivory Crepe Backup Preferred' }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+    const alternates = within(dialog).getByRole('region', { name: 'Active alternates' })
+    expect(await within(alternates).findByRole('alert')).toHaveTextContent(
       'Preferred Source could not be replaced. Please try again.',
     )
     expect(within(dialog).getByRole('region', { name: 'Preferred Source' })).toHaveTextContent(
@@ -682,8 +688,12 @@ describe('materials route', () => {
 
   it.each([
     ['link', 'This Source is already linked to the Material.'],
+    ['saved link', 'Could not confirm the link.'],
+    ['lost link', 'Could not confirm the link.'],
     ['unlink', 'Material relationship service unavailable.'],
   ])('keeps the Dialog open and explains a %s failure', async (operation, message) => {
+    let writes = 0
+    let reads = 0
     const user = userEvent.setup()
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -693,6 +703,8 @@ describe('materials route', () => {
         return jsonResponse(materialsListResponse())
       }
       if (url.endsWith('/materials/M-0001') && init?.method === 'GET') {
+        reads += 1
+        if (operation === 'saved link' && writes) return jsonResponse(materialDetailWithNewAlternateResponse())
         return jsonResponse(materialDetailResponse())
       }
       if (url.endsWith('/sources') && init?.method === 'GET') {
@@ -702,9 +714,12 @@ describe('materials route', () => {
         return jsonResponse(eligibleSourceDetailResponse())
       }
       if (url.endsWith('/materials/M-0001/sources') && init?.method === 'POST') {
+        writes += 1
+        if (operation !== 'link') throw new TypeError('Lost response')
         return jsonResponse({ message }, { status: 409 })
       }
       if (url.endsWith('/materials/M-0001/sources/S-0002') && init?.method === 'DELETE') {
+        writes += 1
         return jsonResponse({ message }, { status: 503 })
       }
       throw new Error(`Unexpected request: ${url}`)
@@ -713,17 +728,32 @@ describe('materials route', () => {
     renderMaterialsRoute('/app/materials?materialId=M-0001')
 
     const dialog = await screen.findByRole('dialog', { name: 'Ivory Silk Crepe' })
-    if (operation === 'link') {
+    if (operation !== 'unlink') {
       await user.click(within(dialog).getByRole('button', { name: 'Link existing Source' }))
       await user.click(await within(dialog).findByRole('combobox', { name: 'Source' }))
       await user.click(await screen.findByRole('option', { name: 'White Chantilly Lace · Dentelle House' }))
+      await user.click(await within(dialog).findByRole('combobox', { name: 'Vendor Shade' }))
+      await user.click(await screen.findByRole('option', { name: 'White 41' }))
       await user.click(within(dialog).getByRole('button', { name: 'Link Source' }))
     } else {
       await user.click(within(dialog).getByRole('button', { name: 'Unlink Ivory Crepe Backup' }))
     }
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
-    expect(dialog).toBeInTheDocument()
+    if (operation !== 'link') {
+      await user.click(within(dialog).getByRole('button', { name: 'Check relationships' }))
+      expect(await within(dialog).findByText('Relationships refreshed. Review them before retrying.')).toBeInTheDocument()
+      expect(reads).toBe(2)
+      expect(writes).toBe(1)
+    }
+    if (operation === 'saved link') {
+      expect(within(dialog).getByRole('region', { name: 'Active alternates' })).toHaveTextContent('White Chantilly Lace')
+      expect(within(dialog).getByRole('button', { name: 'Link Source' })).toBeDisabled()
+    }
+    if (operation !== 'unlink') {
+      expect(within(dialog).getByRole('combobox', { name: 'Source' })).toHaveTextContent('White Chantilly Lace')
+      expect(within(dialog).getByRole('combobox', { name: 'Vendor Shade' })).toHaveTextContent('White 41')
+    }
   })
 
   it('reopens the Material Dialog on direct entry and retains the list for failure states', async () => {
