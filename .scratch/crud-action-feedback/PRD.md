@@ -1,6 +1,6 @@
 # Feedback for catalog and production actions
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 
