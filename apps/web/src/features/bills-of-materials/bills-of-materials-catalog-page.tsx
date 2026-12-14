@@ -1,6 +1,6 @@
 import { PlusIcon } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   BillOfMaterialsSummary,
   BillOfMaterialsProductionOrderReference,
@@ -23,6 +23,7 @@ import {
   useAppShell,
   useExpireSessionOnUnauthorized,
 } from '@/features/app-shell/authenticated-app-shell'
+import { useNotice } from '@/hooks/use-notice'
 import { cn } from '@/lib/utils'
 import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 import { ApiRequestError } from '@/lib/api/transport'
@@ -56,6 +57,9 @@ export function BillsOfMaterialsCatalogPage({
     options?: { replace?: boolean },
   ) => void
 }) {
+  const notify = useNotice()
+  const createTrigger = useRef<HTMLButtonElement>(null)
+  const mutationTrigger = useRef<HTMLButtonElement | null>(null)
   const { session } = useAppShell()
   const isAdmin = session.user.role === 'admin'
   const [searchValue, setSearchValue] = useState(filters.search ?? '')
@@ -127,7 +131,7 @@ export function BillsOfMaterialsCatalogPage({
         title="Bills of Materials"
         description="Browse reusable Templates and Production Order Implementations."
         action={
-          <Button onClick={onCreateTemplate} type="button">
+          <Button ref={createTrigger} onClick={onCreateTemplate} type="button">
             <PlusIcon /> Create Template
           </Button>
         }
@@ -343,6 +347,9 @@ export function BillsOfMaterialsCatalogPage({
                     </TableCell>
                     <TableCell className="text-right align-top">
                       <BillOfMaterialsActions
+                        onAssociated={(title) =>
+                          notify({ type: 'success', title })
+                        }
                         billOfMaterialsId={billOfMaterials.id}
                         billOfMaterialsName={billOfMaterials.name}
                         canAssociateTemplate={
@@ -355,7 +362,8 @@ export function BillsOfMaterialsCatalogPage({
                         isAdmin={isAdmin}
                         isDeleted={billOfMaterials.deletedAt !== null}
                         readOnlyReason={billOfMaterials.readOnlyReason}
-                        onDelete={() => {
+                        onDelete={(trigger) => {
+                          mutationTrigger.current = trigger
                           deletion.reset()
                           setPendingMutation({
                             action: 'delete',
@@ -366,7 +374,8 @@ export function BillsOfMaterialsCatalogPage({
                         onDeriveTemplate={() =>
                           onDeriveTemplate(billOfMaterials.id)
                         }
-                        onRestore={() => {
+                        onRestore={(trigger) => {
+                          mutationTrigger.current = trigger
                           restoration.reset()
                           setPendingMutation({
                             action: 'restore',
@@ -383,6 +392,13 @@ export function BillsOfMaterialsCatalogPage({
         </CardContent>
       </Card>
       <BillOfMaterialsMutationDialog
+        token={session.token}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          const trigger = mutationTrigger.current
+          if (trigger?.isConnected) trigger.focus()
+          else createTrigger.current?.focus()
+        }}
         action={pendingMutation?.action ?? 'delete'}
         error={
           (pendingMutation?.action === 'restore'
@@ -415,6 +431,10 @@ export function BillsOfMaterialsCatalogPage({
               )
             else await deletion.deleteBillOfMaterials(pendingMutation.target)
             setPendingMutation(null)
+            notify({
+              type: 'success',
+              title: `${pendingMutation.target.name} ${pendingMutation.action === 'restore' ? 'restored' : 'deleted'}.`,
+            })
           } catch {
             // Keep the dialog open with the server result and current catalog state.
           }

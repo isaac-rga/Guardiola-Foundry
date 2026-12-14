@@ -12,23 +12,28 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { CatalogWriteError } from './catalog-write-error'
 import { BillOfMaterialsRestoreConflictError } from '../api/endpoints'
 
 export function BillOfMaterialsMutationDialog({
   action,
   error,
   isPending,
+  onCloseAutoFocus,
   onConfirm,
   onOpenBillOfMaterials,
   onOpenChange,
   target,
+  token,
 }: {
   action: 'delete' | 'restore'
   error: Error | null
   isPending: boolean
+  onCloseAutoFocus: (event: Event) => void
   onConfirm: () => void
   onOpenBillOfMaterials: (id: string) => void
   onOpenChange: (open: boolean) => void
+  token: string
   target: BillOfMaterialsSummary | null
 }) {
   const restoring = action === 'restore'
@@ -54,7 +59,7 @@ export function BillOfMaterialsMutationDialog({
 
   return (
     <Dialog open={target !== null} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>
             {restoring ? 'Restore' : 'Delete'}{' '}
@@ -85,8 +90,8 @@ export function BillOfMaterialsMutationDialog({
             </p>
           ) : null}
         </div>
-        {error ? (
-          <div className="space-y-2" role="alert">
+        {error && target ? (
+          <CatalogWriteError error={error} token={token} id={target.id}>
             <p>{error.message}</p>
             {conflict ? (
               <Button
@@ -97,7 +102,7 @@ export function BillOfMaterialsMutationDialog({
                 Open {conflict.name}
               </Button>
             ) : null}
-          </div>
+          </CatalogWriteError>
         ) : null}
         <DialogFooter>
           <DialogClose asChild>

@@ -69,6 +69,12 @@ export function useBillsOfMaterials(
   }
 }
 
+export function useCheckBomCatalog(token: string) {
+  return useMutation({
+    mutationFn: () => listBillsOfMaterials(token),
+  })
+}
+
 export function useDeleteBillOfMaterials(token: string) {
   const queryClient = useQueryClient()
   const mutation = useMutation({

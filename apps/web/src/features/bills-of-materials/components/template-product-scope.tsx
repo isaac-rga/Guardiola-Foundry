@@ -1,5 +1,5 @@
 import type { ProductSummary } from '@guardiola-foundry/shared-types'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -67,13 +67,15 @@ export function TemplateProductScope({
 export function TemplateProductPickerDialog({
   error,
   isAssociating = false,
+  onCloseAutoFocus,
   onOpenChange,
   onSelect,
   open,
   token,
 }: {
-  error?: Error | null
+  error?: ReactNode
   isAssociating?: boolean
+  onCloseAutoFocus?: (event: Event) => void
   onOpenChange: (open: boolean) => void
   onSelect: (product: ProductSummary) => void
   open: boolean
@@ -83,7 +85,7 @@ export function TemplateProductPickerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>Choose Product</DialogTitle>
           <DialogDescription>
@@ -96,7 +98,7 @@ export function TemplateProductPickerDialog({
         {productCandidates.loadError ? (
           <p role="alert">{productCandidates.loadError.message}</p>
         ) : null}
-        {error ? <p role="alert">{error.message}</p> : null}
+        {error}
         {!productCandidates.isLoading &&
         !productCandidates.loadError &&
         productCandidates.candidates.length === 0 ? (
