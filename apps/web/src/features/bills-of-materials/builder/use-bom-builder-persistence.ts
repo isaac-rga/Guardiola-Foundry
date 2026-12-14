@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import type { UseFormReturn } from 'react-hook-form'
 import { z } from 'zod'
@@ -24,6 +24,7 @@ export function useBomBuilderPersistence({
   existing,
   fields,
   form,
+  onReload,
   onSaved,
   token,
 }: {
@@ -32,7 +33,8 @@ export function useBomBuilderPersistence({
   existing?: BillOfMaterialsDetail
   fields: Array<{ id: string }>
   form: UseFormReturn<BuilderFormValues, unknown, CreateBillOfMaterialsRequest>
-  onSaved: () => void
+  onReload?: () => Promise<boolean>
+  onSaved: (saved?: BillOfMaterialsDetail) => void
   token: string
 }) {
   const applicationMutation = useApplyBillOfMaterialsTemplate(
@@ -46,21 +48,36 @@ export function useBomBuilderPersistence({
   )
   const updateMutation = useUpdateBillOfMaterials(token, existing?.id ?? '')
   const allowNavigation = useRef(false)
-  const persistedLineIds = useRef<Map<string, string> | null>(null)
-  if (persistedLineIds.current === null) {
+  const [persistedLineIds] = useState(() => {
     const initialLines = (existing ?? applicationSource)?.lines
-    persistedLineIds.current = new Map(
+    return new Map(
       fields.flatMap((field, index) => {
         const id = initialLines?.[index]?.id
-        return id ? [[field.id, id]] : []
+        return id ? [[field.id, id] as const] : []
       }),
     )
+  })
+  // Replacing a line with an identical copy changes its ID but not its form values.
+  const lineIds = fields.map((field) => persistedLineIds.get(field.id) ?? null)
+  const isDirty =
+    form.formState.isDirty ||
+    (existing !== undefined &&
+      (lineIds.length !== existing.lines.length ||
+        lineIds.some((id, index) => id !== existing.lines[index].id)))
+
+  const [reloadState, setReloadState] = useState<'idle' | 'pending' | 'failed'>(
+    'idle',
+  )
+  const reload = async () => {
+    if (!onReload) return
+    setReloadState('pending')
+    if (!(await onReload())) setReloadState('failed')
   }
 
   const blocker = useBlocker({
-    shouldBlockFn: () => form.formState.isDirty && !allowNavigation.current,
+    shouldBlockFn: () => isDirty && !allowNavigation.current,
     withResolver: true,
-    enableBeforeUnload: form.formState.isDirty,
+    enableBeforeUnload: isDirty,
   })
 
   const submit = form.handleSubmit(async (values) => {
@@ -68,7 +85,7 @@ export function useBomBuilderPersistence({
       const linesWithIds = () =>
         values.lines.map((line, index) => ({
           ...line,
-          id: persistedLineIds.current?.get(fields[index].id) ?? null,
+          id: lineIds[index],
         }))
       if (derivationOriginId && values.kind === 'template') {
         await derivationMutation.deriveTemplate({
@@ -82,12 +99,14 @@ export function useBomBuilderPersistence({
           lines: linesWithIds(),
         })
       } else if (existing) {
-        await updateMutation.updateBillOfMaterials({
+        const saved = await updateMutation.updateBillOfMaterials({
           updatedAt: existing.updatedAt,
           name: values.name,
           description: values.description,
           lines: linesWithIds(),
         })
+        onSaved(saved)
+        return
       } else {
         await createMutation.createBillOfMaterials(values)
       }
@@ -108,7 +127,12 @@ export function useBomBuilderPersistence({
       allowNavigation.current = true
       onExit()
     },
+    isDirty,
+    reload,
+    reloading: reloadState === 'pending',
+    reloadFailed: reloadState === 'failed',
     isSaving:
+      form.formState.isSubmitting ||
       applicationMutation.isPending ||
       createMutation.isSaving ||
       derivationMutation.isSaving ||

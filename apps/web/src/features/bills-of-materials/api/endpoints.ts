@@ -31,18 +31,21 @@ export class BillOfMaterialsRequestError extends Error {
   readonly fieldErrors: Record<string, string[]>
   readonly status: number
   readonly deleted: boolean
+  readonly currentUpdatedAt?: string
 
   constructor(
     message: string,
     fieldErrors: Record<string, string[]>,
     status: number,
     deleted = false,
+    currentUpdatedAt?: string,
   ) {
     super(message)
     this.name = 'BillOfMaterialsRequestError'
     this.fieldErrors = fieldErrors
     this.status = status
     this.deleted = deleted
+    if (status === 409 && !deleted) this.currentUpdatedAt = currentUpdatedAt
   }
 }
 
@@ -284,6 +287,10 @@ export async function updateBillOfMaterials(
       readFieldErrors(body),
       response.status,
       body?.deleted === true,
+      typeof body?.currentUpdatedAt === 'string' &&
+        Number.isFinite(Date.parse(body.currentUpdatedAt))
+        ? body.currentUpdatedAt
+        : undefined,
     )
   }
   return billOfMaterialsDetailSchema.parse(body)

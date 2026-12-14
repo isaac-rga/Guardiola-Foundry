@@ -67,6 +67,7 @@ import { PatternProposalDialog } from './components/pattern-proposal-dialog'
 import { PatternSetPicker } from './components/pattern-set-picker'
 import { SaveImplementationToCatalog } from '../components/save-implementation-to-catalog'
 import { TemplateProductScope } from '../components/template-product-scope'
+import { useBomRevisionNotice } from './use-bom-revision-notice'
 import { useBomBuilderPersistence } from './use-bom-builder-persistence'
 
 const emptyLine: CreateBillOfMaterialsLineRequest = {
@@ -96,6 +97,7 @@ export function BomBuilderPage({
   exitLabel = 'Back to catalog',
   onCancel,
   onDeriveTemplate,
+  latestRevision,
   onReload,
   onSaved,
 }: {
@@ -104,8 +106,9 @@ export function BomBuilderPage({
   exitLabel?: string
   onCancel: () => void
   onDeriveTemplate?: () => void
-  onReload?: () => void
-  onSaved: () => void
+  latestRevision?: string
+  onReload?: () => Promise<boolean>
+  onSaved: (saved?: BillOfMaterialsDetail) => void
 }) {
   const { session } = useAppShell()
   const derivationSource =
@@ -207,18 +210,39 @@ export function BomBuilderPage({
     productVariant ?? existing?.product ?? selectedProduct
   const dragHandleIndex = useRef<number | null>(null)
   const draggedIndex = useRef<number | null>(null)
-  const { blocker, discardDraft, isSaving, saveError, submit } =
-    useBomBuilderPersistence({
-      applicationSource,
-      derivationOriginId: derivationSource?.id,
-      existing,
-      fields,
-      form,
-      onSaved,
-      token: session.token,
-    })
+  const {
+    blocker,
+    discardDraft,
+    isDirty,
+    isSaving,
+    reload,
+    reloading,
+    reloadFailed,
+    saveError,
+    submit,
+  } = useBomBuilderPersistence({
+    applicationSource,
+    derivationOriginId: derivationSource?.id,
+    existing,
+    fields,
+    form,
+    onReload,
+    onSaved,
+    token: session.token,
+  })
 
-  const [confirmExit, setConfirmExit] = useState(false)
+  const [confirm, setConfirm] = useState<'exit' | 'reload' | null>(null)
+  const busy = isSaving || reloading
+  useBomRevisionNotice(
+    existing?.updatedAt,
+    latestRevision,
+    busy,
+    saveError,
+    () => {
+      if (isDirty) setConfirm('reload')
+      else void reload()
+    },
+  )
 
   const addLine = () => {
     append(emptyLine)
@@ -276,7 +300,7 @@ export function BomBuilderPage({
 
   return (
     <div className="space-y-6">
-      <Dialog open={confirmExit || blocker.status === 'blocked'}>
+      <Dialog open={confirm !== null || blocker.status === 'blocked'}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>Discard unsaved changes?</DialogTitle>
@@ -289,7 +313,7 @@ export function BomBuilderPage({
               type="button"
               variant="outline"
               onClick={() => {
-                setConfirmExit(false)
+                setConfirm(null)
                 blocker.reset?.()
               }}
             >
@@ -299,11 +323,14 @@ export function BomBuilderPage({
               type="button"
               variant="destructive"
               onClick={() => {
-                if (blocker.status === 'blocked') blocker.proceed()
+                if (confirm === 'reload') {
+                  setConfirm(null)
+                  void reload()
+                } else if (blocker.status === 'blocked') blocker.proceed()
                 else discardDraft(onCancel)
               }}
             >
-              Discard draft
+              {confirm === 'reload' ? 'Discard and reload' : 'Discard draft'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -313,7 +340,7 @@ export function BomBuilderPage({
           type="button"
           variant="ghost"
           onClick={() => {
-            if (form.formState.isDirty) setConfirmExit(true)
+            if (isDirty) setConfirm('exit')
             else onCancel()
           }}
         >
@@ -324,12 +351,12 @@ export function BomBuilderPage({
             <SaveImplementationToCatalog
               originId={existing.id}
               token={session.token}
-              disabled={isSaving || form.formState.isDirty}
+              disabled={busy || isDirty}
             />
           ) : null}
           {onDeriveTemplate ? (
             <Button
-              disabled={isSaving}
+              disabled={busy || isDirty}
               onClick={onDeriveTemplate}
               type="button"
               variant="outline"
@@ -337,11 +364,7 @@ export function BomBuilderPage({
               Derive Template
             </Button>
           ) : null}
-          <Button
-            type="submit"
-            form="create-bom"
-            disabled={isSaving || isReadOnly}
-          >
+          <Button type="submit" form="create-bom" disabled={busy || isReadOnly}>
             <SaveIcon />{' '}
             {isReadOnly ? 'Read only' : isSaving ? 'Saving...' : 'Save BOM'}
           </Button>
@@ -356,11 +379,17 @@ export function BomBuilderPage({
         </p>
       ) : null}
 
+      {reloadFailed ? (
+        <p role="alert">Unable to reload. Your draft is unchanged.</p>
+      ) : null}
       <Form {...form}>
         <form
           id="create-bom"
+          inert={busy}
           noValidate
-          onSubmit={isReadOnly ? (event) => event.preventDefault() : submit}
+          onSubmit={
+            isReadOnly || busy ? (event) => event.preventDefault() : submit
+          }
           className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start"
         >
           <Card className="xl:col-span-2">
@@ -492,14 +521,6 @@ export function BomBuilderPage({
               {shouldShowSaveError(saveError, activeIndex) ? (
                 <div className="space-y-2" role="alert">
                   <p>{saveError!.message}</p>
-                  {saveError instanceof BillOfMaterialsRequestError &&
-                  saveError.status === 409 &&
-                  !saveError.deleted &&
-                  onReload ? (
-                    <Button type="button" variant="outline" onClick={onReload}>
-                      Reload current saved version
-                    </Button>
-                  ) : null}
                 </div>
               ) : null}
             </CardContent>
@@ -641,7 +662,12 @@ export function BomBuilderPage({
                     })}
                   </ol>
 
-                  <section className="min-w-0 space-y-6 p-5 lg:p-7">
+                  <section
+                    key={
+                      activeIndex === null ? undefined : fields[activeIndex]?.id
+                    }
+                    className="min-w-0 space-y-6 p-5 lg:p-7"
+                  >
                     {activeLine && activeIndex !== null ? (
                       <>
                         <div className="flex items-start justify-between gap-4">
@@ -1078,6 +1104,7 @@ function readOnlyReasonMessage(
 function shouldShowSaveError(error: Error | null, activeIndex: number | null) {
   if (!error) return false
   if (!(error instanceof BillOfMaterialsRequestError)) return true
+  if (error.currentUpdatedAt) return false
   const fields = Object.keys(error.fieldErrors)
   return (
     fields.length === 0 ||

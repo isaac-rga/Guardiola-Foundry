@@ -26,6 +26,7 @@ describe('Bills of Materials route', () => {
   afterEach(() => {
     cleanup()
     localStorage.clear()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -315,8 +316,19 @@ describe('Bills of Materials route', () => {
   it('opens a saved Template, protects its draft, and offers deliberate stale recovery', async () => {
     const user = userEvent.setup()
     const saved = billOfMaterialsDetailFixture()
+    const line = saved.lines[0]
+    saved.lines = [
+      { ...line, constructionPiece: 'Tulle', materialQuantity: 4 },
+      { ...line, constructionPiece: 'Lace', id: 'BML-LACE23', order: 1 },
+      { ...line, constructionPiece: 'Lining', id: 'BML-LIN234', order: 2 },
+    ]
     const current = {
       ...saved,
+      lines: [
+        saved.lines[0],
+        saved.lines[1],
+        { ...saved.lines[2], materialQuantity: 8 },
+      ],
       name: 'Current saved construction',
       updatedAt: '2026-09-08T13:00:00.000Z',
     }
@@ -333,6 +345,8 @@ describe('Bills of Materials route', () => {
         init?.method === 'GET'
       ) {
         detailLoads += 1
+        if (detailLoads === 3)
+          return jsonResponse({ message: 'Offline' }, { status: 503 })
         return jsonResponse(detailLoads === 1 ? saved : current)
       }
       if (
@@ -353,7 +367,7 @@ describe('Bills of Materials route', () => {
     })
 
     seedStoredSession()
-    renderBillsOfMaterialsRoute()
+    renderBillsOfMaterialsRoute(undefined, false, 30_000)
     await screen.findByText(saved.name)
     await user.click(
       screen.getByRole('button', { name: `Actions for ${saved.name}` }),
@@ -364,13 +378,48 @@ describe('Bills of Materials route', () => {
 
     const name = await screen.findByRole('textbox', { name: 'BOM Name' })
     expect(name).toHaveValue(saved.name)
-    expect(screen.getByText('Outer skirt')).toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Final meters'))
+    await user.type(screen.getByLabelText('Final meters'), '6')
+    await user.click(screen.getByLabelText('Reorder Lace'))
+    await user.keyboard('{ArrowUp}')
+    expect(screen.getByLabelText('Construction Piece')).toHaveValue('Lace')
+    const focused = document.activeElement
+    await returnToBuilderTab()
+    await screen.findByRole('button', { name: 'Reload latest version' })
+    expect(document.activeElement).toBe(focused)
+    await user.click(screen.getByRole('button', { name: 'Close toast' }))
+    await waitForRevisionNoticeToClose()
+    expect(detailLoads).toBe(2)
+    expect(putBodies).toHaveLength(0)
+    expect(screen.getByLabelText('Construction Piece')).toHaveValue('Lace')
+    await user.click(screen.getByText('Tulle'))
+    expect(screen.getByLabelText('Final meters')).toHaveValue(6)
+    await user.clear(screen.getByLabelText('Final meters'))
+    await user.type(screen.getByLabelText('Final meters'), '6.1234')
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    await screen.findByText(
+      'Final meters must have at most three decimal places.',
+    )
+    await returnToBuilderTab()
+    expect(detailLoads).toBe(3)
+    expect(screen.getByLabelText('Final meters')).toHaveValue(6.1234)
+    expect(
+      screen.getByText('Final meters must have at most three decimal places.'),
+    ).toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Final meters'))
+    await user.type(screen.getByLabelText('Final meters'), '6')
     await user.clear(name)
     await user.type(name, 'My unsaved construction')
+    await returnToBuilderTab()
+    expect(detailLoads).toBe(4)
+    expect(screen.queryByText('Reload latest version')).toBeNull()
+    current.updatedAt = '2026-09-08T14:00:00.000Z'
+    await returnToBuilderTab()
+    expect(await screen.findByText('Reload latest version')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close toast' }))
+    await waitForRevisionNoticeToClose()
     await user.click(screen.getByRole('button', { name: 'Back to catalog' }))
-    expect(
-      await screen.findByRole('heading', { name: 'Discard unsaved changes?' }),
-    ).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Discard unsaved changes?' })
     await user.click(screen.getByRole('button', { name: 'Continue editing' }))
     expect(name).toHaveValue('My unsaved construction')
 
@@ -381,31 +430,70 @@ describe('Bills of Materials route', () => {
       ),
     ).toBeInTheDocument()
     expect(name).toHaveValue('My unsaved construction')
+    expect(screen.getByLabelText('Final meters')).toHaveValue(6)
     expect(putBodies).toEqual([
       {
         updatedAt: saved.updatedAt,
         name: 'My unsaved construction',
         description: saved.description,
         lines: [
-          {
+          expect.objectContaining({
+            id: 'BML-LACE23',
+            constructionPiece: 'Lace',
+          }),
+          expect.objectContaining({
             id: 'BML-SKRT23',
-            constructionPiece: 'Outer skirt',
-            materialId: 'M-0001',
+            constructionPiece: 'Tulle',
+            materialQuantity: 6,
+            verified: false,
+          }),
+          expect.objectContaining({
+            id: 'BML-LIN234',
+            constructionPiece: 'Lining',
             materialQuantity: 3.125,
-            patternSetId: null,
-            lineNote: 'Cut on grain',
-            verified: true,
-          },
+          }),
         ],
       },
     ])
 
+    const reload = await screen.findByRole('button', {
+      name: 'Reload latest version',
+    })
+    await user.click(reload)
+    await screen.findByRole('heading', { name: 'Discard unsaved changes?' })
+    await user.click(screen.getByRole('button', { name: 'Continue editing' }))
+    expect(screen.getByLabelText('Final meters')).toHaveValue(6)
+    expect(detailLoads).toBe(5)
+
+    current.updatedAt = '2026-09-08T15:00:00.000Z'
+    current.lines[0] = {
+      ...current.lines[0],
+      id: 'BML-NEW234',
+      materialQuantity: 9,
+    }
     await user.click(
-      screen.getByRole('button', { name: 'Reload current saved version' }),
+      screen.getByRole('button', { name: 'Reload latest version' }),
     )
-    expect(
-      await screen.findByRole('textbox', { name: 'BOM Name' }),
-    ).toHaveValue('Current saved construction')
+    await user.click(screen.getByRole('button', { name: 'Discard and reload' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('Final meters')).toHaveValue(9),
+    )
+    expect(screen.getByLabelText('BOM Name')).toHaveValue(
+      'Current saved construction',
+    )
+    await waitForRevisionNoticeToClose()
+    await user.type(screen.getByLabelText('BOM Name'), ' again')
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    await waitFor(() =>
+      expect(putBodies[1]).toMatchObject({
+        updatedAt: current.updatedAt,
+        lines: [
+          { id: 'BML-NEW234' },
+          { id: 'BML-LACE23' },
+          { id: 'BML-LIN234' },
+        ],
+      }),
+    )
   })
 
   it('shows and removes retained Material and Pattern Set IDs when details are unavailable', async () => {
@@ -829,7 +917,7 @@ describe('Bills of Materials route', () => {
     expect(name).toHaveValue('Unsaved deleted-record draft')
     expect(name).not.toBeDisabled()
     expect(
-      screen.queryByRole('button', { name: 'Reload current saved version' }),
+      screen.queryByRole('button', { name: 'Reload latest version' }),
     ).not.toBeInTheDocument()
     expect(
       fetchSpy.mock.calls.some(([input, init]) => {
@@ -839,10 +927,70 @@ describe('Bills of Materials route', () => {
     ).toBe(false)
   })
 
+  it('keeps edits after a stale Save without a prior refresh and a failed reload', async () => {
+    const user = userEvent.setup()
+    const saved = billOfMaterialsDetailFixture()
+    let loads = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path === '/auth/me') return jsonResponse(sessionFixture())
+      if (path === '/bills-of-materials')
+        return jsonResponse(catalogResponse([saved]))
+      if (path === `/bills-of-materials/${saved.id}`) {
+        if (init?.method === 'PUT')
+          return jsonResponse(
+            {
+              message: 'Your draft was not saved.',
+              currentUpdatedAt: '2026-09-08T13:00:00.000Z',
+            },
+            { status: 409 },
+          )
+        if (++loads === 1) return jsonResponse(saved)
+        return jsonResponse({ message: 'Offline' }, { status: 503 })
+      }
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    seedStoredSession()
+    renderBillsOfMaterialsRoute()
+    await user.click(
+      await screen.findByRole('button', { name: `Actions for ${saved.name}` }),
+    )
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Edit Bill of Materials' }),
+    )
+    const name = await screen.findByRole('textbox', { name: 'BOM Name' })
+    await user.clear(name)
+    await user.type(name, 'Unsaved')
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    await screen.findByText('Your draft was not saved.')
+    await user.click(
+      screen.getByRole('button', { name: 'Reload latest version' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Discard and reload' }))
+    await screen.findByText('Unable to reload. Your draft is unchanged.')
+    expect(name).toHaveValue('Unsaved')
+    expect(
+      screen.getByRole('button', { name: 'Reload latest version' }),
+    ).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Back to catalog' }))
+    await user.click(screen.getByRole('button', { name: 'Discard draft' }))
+    await screen.findByText(saved.name)
+    await waitForRevisionNoticeToClose()
+  })
+
   it('saves an existing Implementation and replaces previews with canonical projections', async () => {
     const user = userEvent.setup()
+    const detail = billOfMaterialsDetailFixture()
     const saved = {
-      ...billOfMaterialsDetailFixture(),
+      ...detail,
+      lines: detail.lines.map((line) => ({
+        ...line,
+        verification: {
+          status: 'unverified' as const,
+          verifiedBy: null,
+          verifiedAt: null,
+        },
+      })),
       kind: 'implementation' as const,
       name: 'Jackie - Showroom',
       product: null,
@@ -854,6 +1002,7 @@ describe('Bills of Materials route', () => {
       updatedAt: '2026-09-08T13:00:00.000Z',
       lines: saved.lines.map((line) => ({
         ...line,
+        id: 'BML-NEW234',
         material: {
           ...line.material!,
           preferredSource: {
@@ -869,6 +1018,11 @@ describe('Bills of Materials route', () => {
         excludedLineCount: 0,
       },
     }
+    let detailLoads = 0
+    let resolveSave!: () => void
+    const save = new Promise<void>((resolve) => {
+      resolveSave = resolve
+    })
     const putBodies: unknown[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = new URL(String(input))
@@ -880,20 +1034,35 @@ describe('Bills of Materials route', () => {
         url.pathname === `/bills-of-materials/${saved.id}` &&
         init?.method === 'GET'
       ) {
-        return jsonResponse(saved)
+        detailLoads++
+        if (detailLoads === 2)
+          return jsonResponse({
+            ...saved,
+            costProjection: canonical.costProjection,
+          })
+        return jsonResponse(
+          detailLoads === 1
+            ? saved
+            : {
+                ...saved,
+                description: 'Changed elsewhere',
+                updatedAt: '2026-09-08T12:45:00.000Z',
+              },
+        )
       }
       if (
         url.pathname === `/bills-of-materials/${saved.id}` &&
         init?.method === 'PUT'
       ) {
         putBodies.push(JSON.parse(String(init.body)))
+        await save
         return jsonResponse(canonical)
       }
       throw new Error(`Unexpected request: ${url.pathname}`)
     })
 
     seedStoredSession()
-    renderBillsOfMaterialsRoute()
+    renderBillsOfMaterialsRoute(undefined, false, 30_000)
     await screen.findByText(saved.name)
     await user.click(
       screen.getByRole('button', { name: `Actions for ${saved.name}` }),
@@ -904,6 +1073,34 @@ describe('Bills of Materials route', () => {
     expect(
       await screen.findByText('01042 · Jackie Showroom'),
     ).toBeInTheDocument()
+    await returnToBuilderTab()
+    expect(detailLoads).toBe(2)
+    expect(screen.queryByText('Reload latest version')).toBeNull()
+    await returnToBuilderTab()
+    const reload = await screen.findByRole('button', {
+      name: 'Reload latest version',
+    })
+    expect(screen.getByLabelText('Description')).toHaveValue(saved.description)
+    await user.click(reload)
+    await waitFor(() =>
+      expect(screen.getByLabelText('Description')).toHaveValue(
+        'Changed elsewhere',
+      ),
+    )
+    await waitForRevisionNoticeToClose()
+    await user.click(screen.getByRole('button', { name: 'Duplicate line' }))
+    await user.click(screen.getAllByText('Outer skirt')[0])
+    await user.click(screen.getByRole('button', { name: 'Remove line' }))
+    expect(
+      screen.getByRole('button', { name: 'Save as product or variant' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Derive Template' }),
+    ).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Back to catalog' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Continue editing' }),
+    )
     await user.clear(screen.getByLabelText('Description'))
     await user.type(
       screen.getByLabelText('Description'),
@@ -912,12 +1109,34 @@ describe('Bills of Materials route', () => {
     await user.click(screen.getByRole('button', { name: 'Save BOM' }))
 
     await waitFor(() => expect(putBodies).toHaveLength(1))
+    expect(
+      screen.getByLabelText('Description').closest('form'),
+    ).toHaveAttribute('inert')
+    expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled()
+    resolveSave()
     expect(putBodies[0]).not.toHaveProperty('kind')
     expect(putBodies[0]).not.toHaveProperty('productionOrderNumber')
     expect(await screen.findAllByText('$156.25')).toHaveLength(2)
+    expect(screen.queryByText('Reload latest version')).toBeNull()
     expect(screen.queryByText('$131.25')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Description')).toHaveValue(
       'Updated construction context',
+    )
+    expect(putBodies[0]).toMatchObject({
+      updatedAt: '2026-09-08T12:45:00.000Z',
+      lines: [{ id: null }],
+    })
+    await user.type(screen.getByLabelText('Description'), ' again')
+    await user.click(screen.getByRole('link', { name: 'Products' }))
+    await screen.findByRole('heading', { name: 'Discard unsaved changes?' })
+    await user.click(screen.getByRole('button', { name: 'Continue editing' }))
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    await waitFor(() =>
+      expect(putBodies[1]).toMatchObject({
+        updatedAt: canonical.updatedAt,
+        description: 'Updated construction context again',
+        lines: [{ id: 'BML-NEW234' }],
+      }),
     )
   })
 
@@ -3245,6 +3464,22 @@ describe('Bills of Materials route', () => {
     ).toBeInTheDocument()
   })
 })
+
+async function waitForRevisionNoticeToClose() {
+  await waitFor(() =>
+    expect(screen.queryByText('Reload latest version')).toBeNull(),
+  )
+}
+
+async function returnToBuilderTab() {
+  vi.setSystemTime(Date.now() + 31_000)
+  await act(async () => {
+    window.dispatchEvent(new Event('visibilitychange'))
+    // Let both the HTTP response and the batched query notification reach React.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
 
 async function includeDeletedBillsOfMaterials(
   user: ReturnType<typeof userEvent.setup>,

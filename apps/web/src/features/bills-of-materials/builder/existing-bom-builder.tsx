@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import type { BillOfMaterialsDetail } from '@guardiola-foundry/shared-types'
+
 import { Button } from '@/components/ui/button'
 import { useAppShell } from '@/features/app-shell/authenticated-app-shell'
 import { useBillOfMaterials } from '../api/bills-of-materials'
@@ -25,7 +28,7 @@ export function ExistingBomBuilder({
       </p>
     )
   }
-  if (billOfMaterialsQuery.error || !billOfMaterialsQuery.data) {
+  if (!billOfMaterialsQuery.data) {
     return (
       <div className="space-y-4">
         <p role="alert">
@@ -39,7 +42,45 @@ export function ExistingBomBuilder({
     )
   }
 
-  const billOfMaterials = billOfMaterialsQuery.data
+  return (
+    <OpenBomDraft
+      key={billOfMaterialsId}
+      latest={billOfMaterialsQuery.data}
+      onDeriveTemplate={onDeriveTemplate}
+      onExit={onExit}
+      reload={async () => {
+        const result = await billOfMaterialsQuery.refetch()
+        return result.isSuccess ? result.data : undefined
+      }}
+    />
+  )
+}
+
+function OpenBomDraft({
+  latest,
+  onDeriveTemplate,
+  onExit,
+  reload,
+}: {
+  latest: BillOfMaterialsDetail
+  onDeriveTemplate: () => void
+  onExit: () => void
+  reload: () => Promise<BillOfMaterialsDetail | undefined>
+}) {
+  const [draft, setDraft] = useState({ detail: latest, generation: 0 })
+  const accept = (detail?: BillOfMaterialsDetail) => {
+    if (!detail || detail.id !== latest.id) return
+    setDraft((current) =>
+      current === draft
+        ? { detail, generation: draft.generation + 1 }
+        : current,
+    )
+  }
+  const billOfMaterials = {
+    ...draft.detail,
+    readOnlyReason: latest.readOnlyReason,
+    deletedAt: latest.deletedAt,
+  }
   const context =
     billOfMaterials.kind === 'template'
       ? ({ kind: 'template' } as const)
@@ -50,17 +91,23 @@ export function ExistingBomBuilder({
 
   return (
     <BomBuilderPage
-      key={billOfMaterials.updatedAt}
+      key={draft.generation}
       context={context}
       existing={billOfMaterials}
+      latestRevision={latest.updatedAt}
       onCancel={onExit}
       onDeriveTemplate={
         billOfMaterials.kind === 'implementation' && !billOfMaterials.deletedAt
           ? onDeriveTemplate
           : undefined
       }
-      onReload={() => void billOfMaterialsQuery.refetch()}
-      onSaved={() => {}}
+      onReload={async () => {
+        const detail = await reload()
+        if (!detail) return false
+        accept(detail)
+        return true
+      }}
+      onSaved={accept}
     />
   )
 }

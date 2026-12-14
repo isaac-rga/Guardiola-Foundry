@@ -1,6 +1,6 @@
 # Protect open BOM drafts during automatic refreshes
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 
