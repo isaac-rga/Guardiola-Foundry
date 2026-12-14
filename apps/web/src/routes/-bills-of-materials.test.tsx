@@ -209,6 +209,11 @@ describe('Bills of Materials route', () => {
     expect(
       await screen.findByRole('link', { name: implementation.name }),
     ).toBeInTheDocument()
+    expect(
+      await screen.findAllByText(
+        `BOM Implementation ${implementation.name} created.`,
+      ),
+    ).toHaveLength(1)
   })
 
   it('abandons without creating, then validates, saves, and reloads a Template', async () => {
@@ -292,6 +297,11 @@ describe('Bills of Materials route', () => {
     ) as HTMLTableRowElement
     expect(within(row).getByText('Template')).toBeInTheDocument()
     expect(within(row).getByText('BOM-ABC234')).toBeInTheDocument()
+    expect(
+      await screen.findAllByText(
+        'BOM Template Jackie base construction created.',
+      ),
+    ).toHaveLength(1)
     expect(within(row).getByText('No Product associated')).toBeInTheDocument()
     expect(
       within(row).getByText('Product relationship is optional'),
@@ -311,6 +321,43 @@ describe('Bills of Materials route', () => {
     expect(
       await screen.findByText('Jackie base construction'),
     ).toBeInTheDocument()
+  })
+
+  it('checks an uncertain creation once without resubmitting or replacing the draft', async () => {
+    const user = userEvent.setup()
+    const created = billOfMaterialsFixture()
+    let writes = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input))
+      if (pathname === '/auth/me') return jsonResponse(sessionFixture())
+      if (pathname === '/bills-of-materials' && init?.method === 'POST') {
+        writes++
+        throw new TypeError('Connection lost')
+      }
+      if (pathname === '/bills-of-materials' && init?.method === 'GET') {
+        return jsonResponse(catalogResponse(writes ? [created] : []))
+      }
+      throw new Error(`Unexpected request: ${pathname}`)
+    })
+
+    seedStoredSession()
+    renderBillsOfMaterialsRoute()
+    await user.click(
+      await screen.findByRole('button', { name: 'Create Template' }),
+    )
+    const name = screen.getByRole('textbox', { name: 'BOM Name' })
+    await user.type(name, created.name)
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    expect(
+      await screen.findAllByText('Could not confirm the change.'),
+    ).toHaveLength(1)
+    await user.type(name, ' revised')
+    await user.click(screen.getByRole('button', { name: 'Check catalog' }))
+    expect(
+      await screen.findByText(/Jackie base construction · BOM-ABC234/),
+    ).toBeVisible()
+    expect(name).toHaveValue(`${created.name} revised`)
+    expect(writes).toBe(1)
   })
 
   it('opens a saved Template, protects its draft, and offers deliberate stale recovery', async () => {
@@ -918,7 +965,7 @@ describe('Bills of Materials route', () => {
     await user.click(screen.getByRole('button', { name: 'Save BOM' }))
 
     expect(
-      await screen.findByText('Unable to derive this Template.'),
+      await screen.findByText('Could not confirm the change.'),
     ).toBeInTheDocument()
     expect(name).toHaveValue('Jackie working copy')
     expect(screen.getByText('Outer skirt')).toBeInTheDocument()
@@ -931,6 +978,9 @@ describe('Bills of Materials route', () => {
       ]),
     )
     expect(await screen.findByText('Jackie working copy')).toBeInTheDocument()
+    expect(
+      await screen.findAllByText('BOM Template Jackie working copy created.'),
+    ).toHaveLength(1)
     expect(screen.getAllByText('Jackie atelier sample')).toHaveLength(2)
   })
 
@@ -998,6 +1048,55 @@ describe('Bills of Materials route', () => {
         return url.pathname.endsWith('/restore') && init?.method === 'POST'
       }),
     ).toBe(false)
+  })
+
+  it('checks the current BOM after a lost update without adopting a newer revision', async () => {
+    const user = userEvent.setup()
+    const saved = billOfMaterialsDetailFixture()
+    let writes = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input))
+      if (pathname === '/auth/me') return jsonResponse(sessionFixture())
+      if (pathname === '/bills-of-materials')
+        return jsonResponse(catalogResponse([saved]))
+      if (pathname === `/bills-of-materials/${saved.id}`) {
+        if (init?.method === 'PUT') {
+          writes++
+          throw new TypeError('Connection lost')
+        }
+        return jsonResponse(
+          writes
+            ? {
+                ...saved,
+                name: 'Latest construction',
+                updatedAt: '2026-09-08T14:00:00.000Z',
+              }
+            : saved,
+        )
+      }
+      throw new Error(`Unexpected request: ${pathname}`)
+    })
+
+    seedStoredSession()
+    renderBillsOfMaterialsRoute()
+    await user.click(
+      await screen.findByRole('button', { name: `Actions for ${saved.name}` }),
+    )
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Edit Bill of Materials' }),
+    )
+    const name = await screen.findByRole('textbox', { name: 'BOM Name' })
+    await user.type(name, ' revised')
+    await user.click(screen.getByRole('button', { name: 'Save BOM' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Check saved BOM' }),
+    )
+    expect(
+      await screen.findByText(/Latest construction · BOM-ABC234/),
+    ).toBeVisible()
+    expect(await screen.findByText('Reload latest version')).toBeVisible()
+    expect(name).toHaveValue(`${saved.name} revised`)
+    expect(writes).toBe(1)
   })
 
   it('keeps edits after a stale Save without a prior refresh and a failed reload', async () => {
@@ -1190,6 +1289,9 @@ describe('Bills of Materials route', () => {
     expect(putBodies[0]).not.toHaveProperty('kind')
     expect(putBodies[0]).not.toHaveProperty('productionOrderNumber')
     expect(await screen.findAllByText('$156.25')).toHaveLength(2)
+    expect(
+      await screen.findAllByText('BOM Implementation Jackie - Showroom saved.'),
+    ).toHaveLength(1)
     expect(screen.queryByText('Reload latest version')).toBeNull()
     expect(screen.queryByText('$131.25')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Description')).toHaveValue(

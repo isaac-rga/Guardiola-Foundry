@@ -86,7 +86,7 @@ function OpenBomDraft({
       ? ({ kind: 'template' } as const)
       : ({
           kind: 'implementation',
-          productionOrder: billOfMaterials.productionOrder!,
+          productionOrder: latest.productionOrder!,
         } as const)
 
   return (

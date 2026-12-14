@@ -357,6 +357,9 @@ it('starts an Implementation with an editable name and opens it from its Product
   await user.click(screen.getByRole('button', { name: 'Save BOM' }))
 
   const open = await screen.findByRole('link', { name: bom.name })
+  expect(
+    await screen.findAllByText(`BOM Implementation ${bom.name} created.`),
+  ).toHaveLength(1)
   expect(open.closest('dl')).toHaveTextContent('Store Reference')
   expect(open).toHaveAttribute(
     'href',

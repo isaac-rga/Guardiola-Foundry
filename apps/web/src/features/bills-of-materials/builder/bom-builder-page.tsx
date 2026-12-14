@@ -65,6 +65,7 @@ import {
 import { MaterialPicker } from './components/material-picker'
 import { PatternProposalDialog } from './components/pattern-proposal-dialog'
 import { PatternSetPicker } from './components/pattern-set-picker'
+import { CatalogWriteError } from '../components/catalog-write-error'
 import { SaveImplementationToCatalog } from '../components/save-implementation-to-catalog'
 import { TemplateProductScope } from '../components/template-product-scope'
 import { useBomRevisionNotice } from './use-bom-revision-notice'
@@ -219,6 +220,7 @@ export function BomBuilderPage({
     reloading,
     reloadFailed,
     saveError,
+    submittedName,
     submit,
   } = useBomBuilderPersistence({
     applicationSource,
@@ -518,10 +520,26 @@ export function BomBuilderPage({
                   </FormItem>
                 )}
               />
-              {shouldShowSaveError(saveError, activeIndex) ? (
-                <div className="space-y-2" role="alert">
-                  <p>{saveError!.message}</p>
-                </div>
+              {saveError && shouldShowSaveError(saveError, activeIndex) ? (
+                <CatalogWriteError
+                  error={saveError}
+                  recordId={existing?.id}
+                  token={session.token}
+                  match={(bom) => {
+                    if (existing) return bom.id === existing.id
+                    if (context.kind === 'implementation') {
+                      return (
+                        bom.productionOrder?.number ===
+                        context.productionOrder.number
+                      )
+                    }
+                    return (
+                      bom.kind === 'template' &&
+                      bom.name === submittedName &&
+                      bom.origin?.id === derivationSource?.id
+                    )
+                  }}
+                />
               ) : null}
             </CardContent>
           </Card>
