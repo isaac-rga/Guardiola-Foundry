@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { MoreHorizontalIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 
+import { ProductWriteError } from '@/features/products/components/product-write-error'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -29,18 +30,19 @@ import type { ProductSummary } from '@guardiola-foundry/shared-types'
 export type ProductActionFeedback = {
   focus?: boolean
   message: string
-  type: 'error' | 'success'
 }
 
 export function ProductTableActions({
   focusFeedbackOnAvailabilitySuccess,
   isAdmin,
+  onError,
   onFeedback,
   product,
   token,
 }: {
   focusFeedbackOnAvailabilitySuccess: boolean
   isAdmin: boolean
+  onError: (action: 'activate' | 'restore', error: unknown) => void
   onFeedback: (feedback: ProductActionFeedback) => void
   product: ProductSummary
   token: string
@@ -93,6 +95,7 @@ export function ProductTableActions({
               <DropdownMenuItem
                 onSelect={() => {
                   if (product.productStatus === 'active') {
+                    availability.resetAvailabilityError()
                     setIsInactivationDialogOpen(true)
                   } else {
                     void activateProductFromList()
@@ -105,7 +108,10 @@ export function ProductTableActions({
               </DropdownMenuItem>
               <DropdownMenuItem
                 variant="destructive"
-                onSelect={() => setIsDeleteDialogOpen(true)}
+                onSelect={() => {
+                  deletion.resetDeleteError()
+                  setIsDeleteDialogOpen(true)
+                }}
               >
                 Delete Product
               </DropdownMenuItem>
@@ -119,6 +125,8 @@ export function ProductTableActions({
       </DropdownMenu>
 
       <ProductInactivationDialog
+        productId={product.id}
+        productName={product.name}
         availabilityError={availability.availabilityError}
         changeAvailability={availability.changeAvailability}
         hasActiveVariants={productVariants.variants.some(
@@ -138,7 +146,6 @@ export function ProductTableActions({
           onFeedback({
             focus: focusFeedbackOnAvailabilitySuccess,
             message,
-            type: 'success',
           })
         }}
       />
@@ -165,9 +172,7 @@ export function ProductTableActions({
           </DialogHeader>
 
           {deletion.deleteError ? (
-            <p className="text-sm text-destructive" role="alert">
-              {deletion.deleteError.message}
-            </p>
+            <ProductWriteError error={deletion.deleteError} action={`deleting ${product.name}`} productId={product.id} />
           ) : null}
 
           <DialogFooter>
@@ -198,17 +203,10 @@ export function ProductTableActions({
       await availability.changeAvailability({ type: 'activate' })
       onFeedback({
         focus: focusFeedbackOnAvailabilitySuccess,
-        message: 'Product activated.',
-        type: 'success',
+        message: `${product.name} activated.`,
       })
     } catch (error) {
-      onFeedback({
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Unable to activate Product.',
-        type: 'error',
-      })
+      onError('activate', error)
     }
   }
 
@@ -219,7 +217,6 @@ export function ProductTableActions({
       onFeedback({
         focus: true,
         message: `Deleted ${product.name}.`,
-        type: 'success',
       })
     } catch {
       // Keep the confirmation open with Product-specific mutation feedback.
@@ -229,13 +226,9 @@ export function ProductTableActions({
   async function restoreProductFromList() {
     try {
       await restoration.restoreProduct()
-      onFeedback({ message: `Restored ${product.name}.`, type: 'success' })
+      onFeedback({ message: `Restored ${product.name}.` })
     } catch (error) {
-      onFeedback({
-        message:
-          error instanceof Error ? error.message : 'Unable to restore product.',
-        type: 'error',
-      })
+      onError('restore', error)
     }
   }
 }

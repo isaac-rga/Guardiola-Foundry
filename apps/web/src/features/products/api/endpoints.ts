@@ -86,7 +86,10 @@ export async function createProduct(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to create product.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to create product.'),
+      response.status,
+    )
   }
 
   return productSummarySchema.parse(body)
@@ -142,7 +145,10 @@ export async function updateProduct(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to save product changes.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to save product changes.'),
+      response.status,
+    )
   }
 
   return productDetailSchema.parse(body)
@@ -158,7 +164,10 @@ export async function activateProduct(token: string, productId: string): Promise
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to activate Product.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to activate Product.'),
+      response.status,
+    )
   }
 
   return productDetailSchema.parse(body)
@@ -180,7 +189,10 @@ export async function inactivateProduct(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to inactivate Product.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to inactivate Product.'),
+      response.status,
+    )
   }
 
   return productDetailSchema.parse(body)
@@ -201,7 +213,10 @@ export async function deleteProduct(token: string, productId: string): Promise<v
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to delete product.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to delete product.'),
+      response.status,
+    )
   }
 }
 
@@ -220,7 +235,10 @@ export async function restoreProduct(token: string, productId: string): Promise<
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to restore product.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to restore product.'),
+      response.status,
+    )
   }
 }
 
@@ -269,7 +287,10 @@ export async function createProductVariant(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to add Product Variant.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to add Product Variant.'),
+      response.status,
+    )
   }
 
   return productVariantSchema.parse(body)
@@ -292,7 +313,10 @@ export async function updateProductVariant(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to save Product Variant.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to save Product Variant.'),
+      response.status,
+    )
   }
 
   return productVariantSchema.parse(body)
@@ -316,7 +340,10 @@ export async function deleteProductVariant(
 
   const body = await response.json()
 
-  throw new Error(getResponseErrorMessage(body, 'Unable to delete Product Variant.'))
+  throw new ApiRequestError(
+    getResponseErrorMessage(body, 'Unable to delete Product Variant.'),
+    response.status,
+  )
 }
 
 export async function restoreProductVariant(
@@ -336,7 +363,10 @@ export async function restoreProductVariant(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to restore Product Variant.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to restore Product Variant.'),
+      response.status,
+    )
   }
 
   return productVariantSchema.parse(body)

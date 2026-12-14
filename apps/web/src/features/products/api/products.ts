@@ -157,6 +157,7 @@ export function useProductAvailability(token: string, productId: string) {
     changeAvailability: mutation.mutateAsync,
     isChangingAvailability: mutation.isPending,
     availabilityError: mutation.error,
+    resetAvailabilityError: mutation.reset,
   }
 }
 
@@ -196,6 +197,7 @@ export function useDeleteProduct(token: string, productId: string) {
     deleteProduct: mutation.mutateAsync,
     isDeleting: mutation.isPending,
     deleteError: mutation.error,
+    resetDeleteError: mutation.reset,
   }
 }
 

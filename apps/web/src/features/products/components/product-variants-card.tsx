@@ -1,9 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 
 import { StatusBadge } from '@/components/app/status-badge'
 import { TableFilters } from '@/components/app/table-filters'
+import { ProductWriteError } from '@/features/products/components/product-write-error'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -14,6 +15,8 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
+import { productActionError } from '@/features/products/utils/product-action-error'
+import { useNotice } from '@/hooks/use-notice'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -43,6 +46,7 @@ export function ProductVariantsCard({
   onDelete,
   onIncludeDeletedChange,
   onRecoverDefault,
+  onRefresh,
   onRestore,
   onSave,
   onSignInAgain,
@@ -59,6 +63,7 @@ export function ProductVariantsCard({
   onDelete: (variantId: string) => Promise<void>
   onIncludeDeletedChange: (includeDeleted: boolean) => void
   onRecoverDefault: () => void
+  onRefresh: () => void
   onRestore: (variantId: string) => Promise<ProductVariant>
   onSave: (input: {
     currentVariant: ProductVariant | null
@@ -68,11 +73,14 @@ export function ProductVariantsCard({
   product: ProductDetail
   variants: ProductVariant[]
 }) {
+  const notify = useNotice()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingVariant, setEditingVariant] = useState<ProductVariant | null>(null)
-  const [submissionError, setSubmissionError] = useState<string | null>(null)
+  const [submissionError, setSubmissionError] = useState<unknown>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const feedbackRef = useRef<HTMLParagraphElement>(null)
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null)
-  const [availabilityError, setAvailabilityError] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<unknown>(null)
   const [variantPendingDeletion, setVariantPendingDeletion] = useState<ProductVariant | null>(null)
   const form = useForm<UpdateProductVariantRequest>({
     resolver: zodResolver(updateProductVariantRequestSchema),
@@ -85,12 +93,15 @@ export function ProductVariantsCard({
     try {
       const savedVariant = await onSave({ currentVariant: editingVariant, values })
 
-      setFeedbackMessage(editingVariant ? `Saved ${savedVariant.name}.` : `Added ${savedVariant.name}.`)
+      notify({
+        type: 'success',
+        title: editingVariant ? `Saved ${savedVariant.name}.` : `Added ${savedVariant.name}.`
+      })
       setIsDialogOpen(false)
       setEditingVariant(null)
       form.reset(defaultFormValues)
     } catch (error) {
-      setSubmissionError(error instanceof Error ? error.message : 'Unable to save Product Variant.')
+      setSubmissionError(error)
     }
   })
   const isProductActive = product.productStatus === 'active'
@@ -108,7 +119,14 @@ export function ProductVariantsCard({
               Maintain commercially named, constructively distinct Variants without treating them as Product revisions.
             </CardDescription>
           </div>
-          <Button type="button" disabled={!isProductActive} onClick={() => openCreateDialog()}>
+          <Button
+            type="button"
+            disabled={!isProductActive}
+            onClick={(event) => {
+              triggerRef.current = event.currentTarget
+              openCreateDialog()
+            }}
+          >
             Add Product Variant
           </Button>
         </CardHeader>
@@ -136,19 +154,12 @@ export function ProductVariantsCard({
 
           {feedbackMessage ? (
             <p
+              ref={feedbackRef}
+              tabIndex={-1}
               className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700"
               role="status"
             >
               {feedbackMessage}
-            </p>
-          ) : null}
-
-          {availabilityError ? (
-            <p
-              className="rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
-              role="alert"
-            >
-              {availabilityError}
             </p>
           ) : null}
 
@@ -244,7 +255,10 @@ export function ProductVariantsCard({
                               variant="outline"
                               size="sm"
                               disabled={isChangingAvailability}
-                              onClick={() => openEditDialog(variant)}
+                              onClick={(event) => {
+                                triggerRef.current = event.currentTarget
+                                openEditDialog(variant)
+                              }}
                             >
                               Edit
                             </Button>
@@ -254,7 +268,10 @@ export function ProductVariantsCard({
                                 variant="outline"
                                 size="sm"
                                 disabled={isChangingAvailability || nonDeletedVariantCount === 1}
-                                onClick={() => openDeleteDialog(variant)}
+                                onClick={(event) => {
+                                  triggerRef.current = event.currentTarget
+                                  openDeleteDialog(variant)
+                                }}
                               >
                                 Delete
                               </Button>
@@ -277,7 +294,12 @@ export function ProductVariantsCard({
       </Card>
 
       <Dialog open={isDialogOpen} onOpenChange={handleDialogChange}>
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            triggerRef.current?.focus()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{editingVariant ? 'Edit Product Variant' : 'Add Product Variant'}</DialogTitle>
             <DialogDescription>
@@ -332,12 +354,7 @@ export function ProductVariantsCard({
               ) : null}
 
               {submissionError ? (
-                <p
-                  className="rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
-                  role="alert"
-                >
-                  {submissionError}
-                </p>
+                <ProductWriteError error={submissionError} action="saving the Product Variant" productId={product.id} />
               ) : null}
 
               <DialogFooter>
@@ -367,7 +384,13 @@ export function ProductVariantsCard({
           }
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            const target = feedbackRef.current ?? triggerRef.current
+            event.preventDefault()
+            target?.focus()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Delete {variantPendingDeletion?.name}?</DialogTitle>
             <DialogDescription>
@@ -375,6 +398,9 @@ export function ProductVariantsCard({
               removed from ordinary work but preserved for Admin recovery.
             </DialogDescription>
           </DialogHeader>
+          {deleteError ? (
+            <ProductWriteError error={deleteError} action="deleting the Product Variant" productId={product.id} />
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
@@ -413,7 +439,7 @@ export function ProductVariantsCard({
   }
 
   function openDeleteDialog(variant: ProductVariant) {
-    setAvailabilityError(null)
+    setDeleteError(null)
     setFeedbackMessage(null)
     setVariantPendingDeletion(variant)
   }
@@ -428,23 +454,19 @@ export function ProductVariantsCard({
       setFeedbackMessage(`Deleted ${variantPendingDeletion.name}.`)
       setVariantPendingDeletion(null)
     } catch (error) {
-      setAvailabilityError(
-        error instanceof Error ? error.message : 'Unable to delete Product Variant.'
-      )
+      setDeleteError(error)
     }
   }
 
   async function restoreVariant(variant: ProductVariant) {
-    setAvailabilityError(null)
+    setDeleteError(null)
     setFeedbackMessage(null)
 
     try {
       const restoredVariant = await onRestore(variant.id)
       setFeedbackMessage(`Restored ${restoredVariant.name}.`)
     } catch (error) {
-      setAvailabilityError(
-        error instanceof Error ? error.message : 'Unable to restore Product Variant.'
-      )
+      notify(productActionError(error, 'restore', variant.name, onRefresh))
     }
   }
 

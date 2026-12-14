@@ -6,6 +6,9 @@ import { useForm } from 'react-hook-form'
 import { PageHeader } from '@/components/app/page-header'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ProductWriteError } from '@/features/products/components/product-write-error'
+import { productActionError } from '@/features/products/utils/product-action-error'
+import { useNotice } from '@/hooks/use-notice'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import {
@@ -65,6 +68,7 @@ const productCategoryOptions: Array<{
 export function ProductEditPage({ productId }: { productId: string }) {
   const navigate = useNavigate()
   const { session } = useAppShell()
+  const notify = useNotice()
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
   const productQuery = useProductDetail(session.token, productId)
   const product = productQuery.data?.state === 'active' ? productQuery.data.product : null
@@ -90,12 +94,15 @@ export function ProductEditPage({ productId }: { productId: string }) {
             },
           })
         }
-        onRestore={() => {
-          void restoration.restoreProduct().then(() =>
+        onRestore={async () => {
+          try {
+            await restoration.restoreProduct()
             setSaveMessage(
               'Product restored. Review the record and save any follow-up changes when ready.',
-            ),
-          )
+            )
+          } catch (error) {
+            notify(productActionError(error, 'restore', deletedProduct.name, productQuery.refetch))
+          }
         }}
       />
     )
@@ -120,6 +127,7 @@ export function ProductEditPage({ productId }: { productId: string }) {
       product={product}
       productId={productId}
       saveMessage={saveMessage}
+      onRefresh={productQuery.refetch}
       onSaveMessageChange={setSaveMessage}
     />
   )
@@ -128,6 +136,7 @@ export function ProductEditPage({ productId }: { productId: string }) {
 function ActiveProductEditPage({
   collections,
   isRestoring,
+  onRefresh,
   onSaveMessageChange,
   product,
   productId,
@@ -135,6 +144,7 @@ function ActiveProductEditPage({
 }: {
   collections: Array<{ id: number; name: string }>
   isRestoring: boolean
+  onRefresh: () => void
   onSaveMessageChange: (message: string | null) => void
   product: ProductDetail
   productId: string
@@ -177,24 +187,36 @@ function ActiveProductEditPage({
     enableBeforeUnload: () => hasPendingChanges,
   })
 
+  const notify = useNotice()
   const updateMutation = useUpdateProduct(session.token, productId)
   const availability = useProductAvailability(session.token, productId)
   const deletion = useDeleteProduct(session.token, productId)
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const updatedProduct = await updateMutation.updateProduct({
-      ...values,
-      imageFile: selectedImageFile,
-      removeImage,
-    })
+    let updatedProduct: ProductDetail
+    try {
+      updatedProduct = await updateMutation.updateProduct({
+        ...values,
+        imageFile: selectedImageFile,
+        removeImage,
+      })
+    } catch {
+      // Keep the form and file intact. The mutation error is shown below.
+      return
+    }
     form.reset(toFormValues(updatedProduct))
     setSelectedImageFile(null)
     setRemoveImage(false)
     setImageInputKey((currentValue) => currentValue + 1)
-    onSaveMessageChange('Changes saved.')
+    notify({ type: 'success', title: `Saved ${updatedProduct.name.trim()}.` })
   })
   const onDelete = async () => {
-    await deletion.deleteProduct()
+    try {
+      await deletion.deleteProduct()
+    } catch (error) {
+      notify(productActionError(error, 'delete', product.name, onRefresh))
+      return
+    }
     setIsNavigatingAfterDelete(true)
     await navigate({
       to: '/app/products',
@@ -223,10 +245,12 @@ function ActiveProductEditPage({
         action={
           <div className="flex flex-wrap items-center gap-2">
             <ProductAvailabilityAction
-              availabilityError={
-                availability.availabilityError instanceof Error
-                  ? availability.availabilityError
-                  : null
+              productId={productId}
+              productName={product.name}
+              availabilityError={availability.availabilityError}
+              resetAvailabilityError={availability.resetAvailabilityError}
+              onActivationError={(error) =>
+                notify(productActionError(error, 'activate', product.name, onRefresh))
               }
               changeAvailability={availability.changeAvailability}
               disabled={isSaving || isRestoring || isDeleting}
@@ -508,14 +532,7 @@ function ActiveProductEditPage({
                 </div>
 
                 {updateMutation.updateError ? (
-                  <p
-                    className="rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
-                    role="alert"
-                  >
-                    {updateMutation.updateError instanceof Error
-                      ? updateMutation.updateError.message
-                      : 'Unable to save product changes.'}
-                  </p>
+                  <ProductWriteError error={updateMutation.updateError} action={`saving ${product.name}`} productId={productId} />
                 ) : null}
 
                 {isSaving ? (
@@ -572,6 +589,7 @@ function ActiveProductEditPage({
         onDelete={productVariants.deleteVariant}
         onIncludeDeletedChange={setIncludeDeletedVariants}
         onRecoverDefault={() => void productVariants.recoverDefault()}
+        onRefresh={productVariants.refresh}
         onRestore={productVariants.restoreVariant}
         onSave={productVariants.saveVariant}
         onSignInAgain={() => {
