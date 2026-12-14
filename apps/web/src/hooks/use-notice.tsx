@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 
 type Notice = {
@@ -10,15 +10,20 @@ type Notice = {
 
 export function useNotice() {
   const activeIds = useRef(new Set<string | number>())
+  const mounted = useRef(false)
   useEffect(() => {
+    mounted.current = true
     const ids = activeIds.current
     return () => {
+      mounted.current = false
       for (const id of ids) toast.dismiss(id)
       ids.clear()
     }
   }, [])
 
-  return function notify({ type, title, description, action }: Notice) {
+  return useCallback(function notify({ type, title, description, action }: Notice) {
+    if (!mounted.current) return
+
     function dismiss() {
       activeIds.current.delete(id)
       toast.dismiss(id)
@@ -57,5 +62,5 @@ export function useNotice() {
       ),
     })
     activeIds.current.add(id)
-  }
+  }, [])
 }

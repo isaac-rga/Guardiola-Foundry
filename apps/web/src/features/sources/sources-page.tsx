@@ -86,7 +86,7 @@ export function SourcesPage({ filters, onFiltersChange }: SourcesPageProps) {
         description="Browse vendor-specific textile offerings, commercial context, Material links, and attention needs."
         action={
           <Button asChild>
-            <Link to="/app/sources/new">Create Source</Link>
+            <Link id="create-source" to="/app/sources/new">Create Source</Link>
           </Button>
         }
       />

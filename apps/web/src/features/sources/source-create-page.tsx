@@ -11,7 +11,6 @@ import type {
 } from '@guardiola-foundry/shared-types'
 import { createSourceRequestSchema } from '@guardiola-foundry/shared-validation'
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
 import type { Control } from 'react-hook-form'
 import { useForm } from 'react-hook-form'
 
@@ -43,7 +42,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useAppShell } from '@/features/app-shell/authenticated-app-shell'
-import { SourceValidationError } from '@/features/sources/api/endpoints'
+import { isUncertainSourceWrite, SourceValidationError } from '@/features/sources/api/endpoints'
 import {
   useCreateSource,
   useUpdateSource,
@@ -115,10 +114,9 @@ function SourceFormPage({
   source?: SourceDetail
   onSaved: (sourceId: string) => void | Promise<void>
 }) {
-  const { session } = useAppShell()
+  const { session, notify } = useAppShell()
   const createSource = useCreateSource(session.token)
   const updateSource = useUpdateSource(session.token, source?.id ?? '')
-  const [saveMessage, setSaveMessage] = useState<string | null>(null)
   const form = useForm<CreateSourceRequest>({
     resolver: zodResolver(createSourceRequestSchema),
     defaultValues: source ? toFormValues(source) : createDefaultValues,
@@ -128,12 +126,14 @@ function SourceFormPage({
 
   const onSubmit = form.handleSubmit(async (values) => {
     form.clearErrors()
-    setSaveMessage(null)
 
     try {
       const result = await mutation.mutateAsync(values)
       form.reset(toFormValues(result.source))
-      setSaveMessage(source ? 'Changes saved.' : null)
+      notify({
+        type: 'success',
+        title: `Source ${result.source.name} ${source ? 'saved' : 'created'}.`,
+      })
       await onSaved(result.source.id)
     } catch (error) {
       if (error instanceof SourceValidationError) {
@@ -429,17 +429,31 @@ function SourceFormPage({
               className="rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
               role="alert"
             >
-              {mutation.error instanceof Error
-                ? mutation.error.message
-                : source
-                  ? 'Unable to save Source changes.'
-                  : 'Unable to create Source.'}
-            </p>
-          ) : null}
-
-          {saveMessage ? (
-            <p className="text-sm text-emerald-700" role="status">
-              {saveMessage}
+              {isUncertainSourceWrite(mutation.error) ? (
+                <>
+                  Could not confirm whether Source {mutation.variables?.name} was saved.{' '}
+                  {source ? (
+                    <Link
+                      className="underline"
+                      to="/app/sources/$sourceId"
+                      params={{ sourceId: source.id }}
+                      target="_blank"
+                    >
+                      Check the Source in a new tab
+                    </Link>
+                  ) : (
+                    <Link
+                      className="underline"
+                      to="/app/sources"
+                      search={{ search: mutation.variables?.name }}
+                      target="_blank"
+                    >
+                      Check the catalog in a new tab
+                    </Link>
+                  )}{' '}
+                  before trying again.
+                </>
+              ) : mutation.error.message}
             </p>
           ) : null}
 

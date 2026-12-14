@@ -32,6 +32,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import guardiolaBridalLogo from '@/assets/guardiola-bridal-logo.png'
+import { useNotice } from '@/hooks/use-notice'
 import { hasApiRequestStatus } from '@/lib/api/transport'
 import { cn } from '@/lib/utils'
 import type { AuthSessionResponse, ChangePasswordRequest } from '@guardiola-foundry/shared-types'
@@ -50,6 +51,7 @@ import { createContext, useContext } from 'react'
 type ExpireSession = (options?: { ignoreBlocker?: boolean }) => Promise<void>
 
 type AppShellContextValue = {
+  notify: ReturnType<typeof useNotice>
   changePasswordError: string | null
   expireSession: ExpireSession
   isChangingPassword: boolean
@@ -60,7 +62,7 @@ type AppShellContextValue = {
   onSignOut: () => Promise<void>
 }
 
-type AuthenticatedAppShellProps = AppShellContextValue & {
+type AuthenticatedAppShellProps = Omit<AppShellContextValue, 'notify'> & {
   children: ReactNode
 }
 
@@ -106,6 +108,7 @@ export function AuthenticatedAppShell({
   const [sessionQueryClient] = useState(
     () => new QueryClient({ defaultOptions: appQueryClient.getDefaultOptions() }),
   )
+  const notify = useNotice()
   const contextValue = useMemo<AppShellContextValue>(
     () => ({
       changePasswordError,
@@ -113,6 +116,7 @@ export function AuthenticatedAppShell({
       isChangingPassword,
       isSigningOut,
       logoutError,
+      notify,
       session,
       onChangePassword,
       onSignOut,
@@ -123,6 +127,7 @@ export function AuthenticatedAppShell({
       isChangingPassword,
       isSigningOut,
       logoutError,
+      notify,
       session,
       onSignOut,
       onChangePassword,

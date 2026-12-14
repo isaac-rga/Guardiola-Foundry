@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { SourceDetail, SourceLinkedMaterialSummary } from '@guardiola-foundry/shared-types'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowRightIcon } from 'lucide-react'
+import { AlertTriangleIcon, ArrowRightIcon } from 'lucide-react'
 
 import { PageHeader } from '@/components/app/page-header'
 import { StatusBadge } from '@/components/app/status-badge'
@@ -25,7 +25,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useAppShell } from '@/features/app-shell/authenticated-app-shell'
-import { SourceLifecycleConflictError } from '@/features/sources/api/endpoints'
+import { useNotice } from '@/hooks/use-notice'
+import { isUncertainSourceWrite, SourceLifecycleConflictError } from '@/features/sources/api/endpoints'
 import {
   useRestoreSource,
   useRetireSource,
@@ -66,15 +67,44 @@ export function SourceDetailPage({ sourceId }: { sourceId: string }) {
     )
   }
 
-  return <SourceRecord source={sourceQuery.data.source} />
+  return (
+    <SourceRecord
+      source={sourceQuery.data.source}
+      refresh={() => void sourceQuery.refetch()}
+    />
+  )
 }
 
-function SourceRecord({ source }: { source: SourceDetail }) {
-  const { session } = useAppShell()
+function SourceRecord({ source, refresh }: { source: SourceDetail; refresh: () => void }) {
+  const { session, notify } = useAppShell()
   const navigate = useNavigate({ from: '/app/sources/$sourceId' })
+  const lifecycleButton = useRef<HTMLButtonElement>(null)
   const [retirementOpen, setRetirementOpen] = useState(false)
   const retireMutation = useRetireSource(session.token, source.id)
+  const notifyError = useNotice()
   const restoreMutation = useRestoreSource(session.token, source.id)
+
+  function restoreSource() {
+    restoreMutation.mutate(undefined, {
+      onError: (error) => {
+        if (isUncertainSourceWrite(error)) {
+          notifyError({
+            type: 'error',
+            title: `Could not confirm restoration of Source ${source.name}.`,
+            description: 'Check the current Source Status before trying again.',
+            action: { label: 'Refresh Source', onClick: refresh },
+          })
+        } else {
+          notifyError({
+            type: 'error',
+            title: `Could not restore Source ${source.name}.`,
+            description: error.message,
+          })
+        }
+      },
+    })
+  }
+
   const activeMaterials = source.linkedMaterials.filter(
     (material) => material.relationshipStatus === 'active',
   )
@@ -115,6 +145,7 @@ function SourceRecord({ source }: { source: SourceDetail }) {
             ) : null}
             {source.sourceStatus === 'active' ? (
               <Button
+                ref={lifecycleButton}
                 type="button"
                 variant="outline"
                 onClick={() => {
@@ -126,9 +157,10 @@ function SourceRecord({ source }: { source: SourceDetail }) {
               </Button>
             ) : session.user.role === 'admin' ? (
               <Button
+                ref={lifecycleButton}
                 type="button"
                 disabled={restoreMutation.isPending}
-                onClick={() => restoreMutation.mutate()}
+                onClick={restoreSource}
               >
                 {restoreMutation.isPending ? 'Restoring Source…' : 'Restore Source'}
               </Button>
@@ -153,17 +185,6 @@ function SourceRecord({ source }: { source: SourceDetail }) {
           <StatusBadge label="Complete" tone="success" />
         ) : null}
       </div>
-
-      {restoreMutation.isError ? (
-        <p
-          className="rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
-          role="alert"
-        >
-          {restoreMutation.error instanceof Error
-            ? restoreMutation.error.message
-            : 'Unable to restore Source.'}
-        </p>
-      ) : null}
 
       <div className="grid gap-6 xl:grid-cols-2">
         <DetailCard
@@ -259,7 +280,12 @@ function SourceRecord({ source }: { source: SourceDetail }) {
           if (!open) retireMutation.reset()
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            lifecycleButton.current?.focus()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Retire {source.name}?</DialogTitle>
             <DialogDescription>
@@ -294,25 +320,35 @@ function SourceRecord({ source }: { source: SourceDetail }) {
                 </ul>
               </div>
             )}
-
-            {retirementBlocked ? (
-              <p className="text-sm text-destructive">
-                Assign eligible replacements for every Preferred relationship before retiring
-                this Source.
-              </p>
-            ) : null}
-
-            {retireMutation.isError ? (
-              <p
-                className="rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
-                role="alert"
-              >
-                {retireMutation.error instanceof Error
-                  ? retireMutation.error.message
-                  : 'Unable to retire Source.'}
-              </p>
-            ) : null}
           </div>
+
+          {retirementBlocked || retireMutation.isError ? (
+            <div
+              className="flex items-start gap-2 rounded-2xl border border-destructive/20 bg-destructive/8 p-3 text-sm text-destructive"
+              role="alert"
+            >
+              <AlertTriangleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <p>
+                {retireMutation.error && isUncertainSourceWrite(retireMutation.error) ? (
+                  <>
+                    Could not confirm retirement of Source {source.name}.{' '}
+                    <Link
+                      className="underline"
+                      to="/app/sources/$sourceId"
+                      params={{ sourceId: source.id }}
+                      target="_blank"
+                    >
+                      Check the Source in a new tab
+                    </Link>{' '}
+                    before trying again.
+                  </>
+                ) : (
+                  retireMutation.error?.message ??
+                  'Assign eligible replacements for every Preferred relationship before retiring this Source.'
+                )}
+              </p>
+            </div>
+          ) : null}
 
           <DialogFooter>
             <DialogClose asChild>
@@ -325,10 +361,13 @@ function SourceRecord({ source }: { source: SourceDetail }) {
               disabled={retirementBlocked || retireMutation.isPending}
               onClick={() =>
                 retireMutation.mutate(undefined, {
-                  onSuccess: () => {
+                  onSuccess: ({ source: retired }) => {
                     setRetirementOpen(false)
                     if (session.user.role === 'operator') {
-                      void navigate({ to: '/app/sources' })
+                      notify({ type: 'success', title: `Source ${retired.name} retired.` })
+                      void navigate({ to: '/app/sources' }).then(() => {
+                        requestAnimationFrame(() => document.getElementById('create-source')?.focus())
+                      })
                     }
                   },
                 })

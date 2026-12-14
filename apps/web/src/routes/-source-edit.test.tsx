@@ -103,7 +103,11 @@ describe('Source edit route', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Save Changes' }))
 
-    expect(await screen.findByText('Changes saved.')).toBeInTheDocument()
+    expect(await screen.findByText('Source Updated Silk Crepe saved.')).toBeVisible()
+    expect(screen.getAllByRole('button', { name: 'Dismiss notification' })).toHaveLength(1)
+    expect(screen.queryByText('Changes saved.')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Source Name')).toHaveValue('Updated Silk Crepe')
+    expect(screen.getByRole('textbox', { name: 'Vendor Shades' })).toHaveValue('Ivory 101')
     const updateCall = fetchSpy.mock.calls.find(
       ([input, init]) =>
         String(input).endsWith('/sources/S-0001') && init?.method === 'PUT',
