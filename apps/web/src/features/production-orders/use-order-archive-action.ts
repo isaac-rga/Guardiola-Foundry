@@ -7,6 +7,7 @@ export function useOrderArchiveAction(
   token: string,
   view: 'list' | 'order',
   refresh: () => void,
+  onSuccess?: () => void,
 ) {
   const mutation = useChangeProductionOrderArchive(token)
   const notify = useNotice()
@@ -38,14 +39,16 @@ export function useOrderArchiveAction(
     mutation.mutate(
       { number, action },
       {
-        onSuccess: ({ order, recoveredImplementation }) =>
+        onSuccess: ({ order, recoveredImplementation }) => {
+          onSuccess?.()
           notify({
             type: 'success',
             title: `Production Order ${formatProductionOrderNumber(order.number)} ${order.archived ? 'archived' : 'unarchived'}.`,
             description: recoveredImplementation
               ? `Recovered BOM ${recoveredImplementation.name} (${recoveredImplementation.id}).`
               : undefined,
-          }),
+          })
+        },
         onError: (error) => {
           if (!hasApiRequestStatus(error, 401))
             showError(

@@ -10,6 +10,17 @@ export class ApiRequestError extends Error {
   }
 }
 
+export function isWriteRejection(error: unknown): error is Error & { status: number } {
+  return (
+    error instanceof Error &&
+    'status' in error &&
+    typeof error.status === 'number' &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408
+  )
+}
+
 export function hasApiRequestStatus(error: unknown, ...statuses: number[]) {
   return error instanceof ApiRequestError && statuses.includes(error.status)
 }

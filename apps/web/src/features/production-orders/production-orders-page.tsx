@@ -110,6 +110,7 @@ export function ProductionOrdersPage({
     session.token,
     'list',
     () => void orders.refetch(),
+    () => viewLink.current?.focus(),
   )
   const sessionExpired = useExpireSessionOnUnauthorized(
     orders.error ?? lifecycle.error ?? deletion.error,

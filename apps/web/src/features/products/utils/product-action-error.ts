@@ -1,4 +1,4 @@
-import { ApiRequestError } from '@/lib/api/transport'
+import { ApiRequestError, isWriteRejection } from '@/lib/api/transport'
 
 export function productActionError(
   error: unknown,
@@ -6,7 +6,7 @@ export function productActionError(
   name: string,
   refresh: () => void,
 ) {
-  if (error instanceof ApiRequestError) {
+  if (isWriteRejection(error)) {
     return {
       type: 'error' as const,
       title: `Unable to ${action} ${name}.`,
@@ -18,7 +18,9 @@ export function productActionError(
   return {
     type: 'error' as const,
     title: `Could not confirm whether ${name} was ${result}.`,
-    description: 'Refresh to check the current status before trying again.',
+    description: error instanceof ApiRequestError
+      ? error.message
+      : 'Refresh to check the current status before trying again.',
     action: { label: 'Refresh', onClick: refresh },
   }
 }

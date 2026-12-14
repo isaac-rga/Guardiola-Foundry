@@ -1069,6 +1069,8 @@ describe('Bills of Materials route', () => {
             ? {
                 ...saved,
                 name: 'Latest construction',
+                description: 'Longer train',
+                lines: [{ ...saved.lines[0], materialQuantity: 4.25 }],
                 updatedAt: '2026-09-08T14:00:00.000Z',
               }
             : saved,
@@ -1094,6 +1096,9 @@ describe('Bills of Materials route', () => {
     expect(
       await screen.findByText(/Latest construction · BOM-ABC234/),
     ).toBeVisible()
+    const savedValues = within(screen.getByRole('alert'))
+    expect(savedValues.getByText('Longer train')).toBeVisible()
+    expect(savedValues.getByText(/Outer skirt · Ivory Silk Crepe · 4.25 m/)).toBeVisible()
     expect(await screen.findByText('Reload latest version')).toBeVisible()
     expect(name).toHaveValue(`${saved.name} revised`)
     expect(writes).toBe(1)
@@ -2348,7 +2353,7 @@ describe('Bills of Materials route', () => {
     await user.click(
       await inactivation.findByRole('button', { name: 'Inactivate Product' }),
     )
-    await screen.findByText('Product inactivated.')
+    await screen.findByText('Jackie inactivated. Variant statuses unchanged.')
 
     await user.click(screen.getByRole('link', { name: 'Bills of Materials' }))
     await screen.findByText(template.name)

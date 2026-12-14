@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AlertTriangleIcon, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import type {
   PatternSet,
@@ -45,7 +45,7 @@ import {
   useExpireSessionOnUnauthorized,
 } from '@/features/app-shell/authenticated-app-shell'
 import { useNotice } from '@/hooks/use-notice'
-import { ApiRequestError, hasApiRequestStatus } from '@/lib/api/transport'
+import { hasApiRequestStatus, isWriteRejection } from '@/lib/api/transport'
 import { usePatternSets } from './api/queries'
 
 const emptyValues: PatternSetMutationRequest = {
@@ -145,7 +145,9 @@ export function PatternSetsPage({
   }
 
   async function save(values: PatternSetMutationRequest) {
-    const saved = await savePatternSet({ current: editing, values })
+    const saved = await savePatternSet({ current: editing, values }).catch(() => null)
+    // The mutation error remains visible in the active dialog.
+    if (!saved) return
     notify({
       type: 'success',
       title: `Pattern Set ${saved.name} ${editing ? 'saved' : 'created'}.`,
@@ -163,7 +165,7 @@ export function PatternSetsPage({
       })
       createButton.current?.focus()
     } catch (error) {
-      if (isRejection(error)) {
+      if (isWriteRejection(error)) {
         notify({
           type: 'error',
           title: `Could not restore ${patternSet.name}.`,
@@ -240,11 +242,7 @@ export function PatternSetsPage({
         return
       }
     }
-    try {
-      await save(values)
-    } catch {
-      // Mutation error remains visible while the draft stays open.
-    }
+    await save(values)
   })
 
   return (
@@ -570,56 +568,20 @@ export function PatternSetsPage({
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={Boolean(pendingEdit)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setPendingEdit(null)
-            setFormOpen(true)
-          }
+      <ReferencedEditDialog
+        impact={pendingEdit?.impact}
+        isSaving={isSaving}
+        onCancel={() => {
+          setPendingEdit(null)
+          setFormOpen(true)
         }}
+        onConfirm={() => {
+          if (pendingEdit && editing) void save(pendingEdit.values)
+        }}
+        onCloseAutoFocus={focusCatalog}
       >
-        <DialogContent onCloseAutoFocus={focusCatalog}>
-          <DialogHeader>
-            <DialogTitle>Edit referenced Pattern Set?</DialogTitle>
-            <DialogDescription>
-              <span className="block">
-                {pendingEdit
-                  ? `This change affects ${pendingEdit.impact.billOfMaterialsLineCount} ${pendingEdit.impact.billOfMaterialsLineCount === 1 ? 'BOM Line' : 'BOM Lines'} across ${pendingEdit.impact.billOfMaterialsCount} ${pendingEdit.impact.billOfMaterialsCount === 1 ? 'Bill of Materials' : 'Bills of Materials'}.`
-                  : ''}
-              </span>
-              <span className="block">
-                Their final quantities and verification will remain unchanged.
-              </span>
-            </DialogDescription>
-          </DialogHeader>
-          {saveFeedback}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setPendingEdit(null)
-                setFormOpen(true)
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={isSaving}
-              onClick={async () => {
-                if (!pendingEdit || !editing) return
-                try {
-                  await save(pendingEdit.values)
-                } catch {
-                  // Mutation error remains available to the form workflow.
-                }
-              }}
-            >
-              Confirm edit
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        {saveFeedback}
+      </ReferencedEditDialog>
 
       <Dialog
         open={Boolean(retiring)}
@@ -673,6 +635,49 @@ export function PatternSetsPage({
   )
 }
 
+function ReferencedEditDialog({
+  impact,
+  isSaving,
+  onCancel,
+  onConfirm,
+  onCloseAutoFocus,
+  children,
+}: {
+  impact?: PatternSetUsageImpact
+  isSaving: boolean
+  onCancel: () => void
+  onConfirm: () => void
+  onCloseAutoFocus: (event: Event) => void
+  children: ReactNode
+}) {
+  return (
+    <Dialog open={Boolean(impact)} onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle>Edit referenced Pattern Set?</DialogTitle>
+          <DialogDescription>
+            <span className="block">
+              {impact && `This change affects ${impact.billOfMaterialsLineCount} ${impact.billOfMaterialsLineCount === 1 ? 'BOM Line' : 'BOM Lines'} across ${impact.billOfMaterialsCount} ${impact.billOfMaterialsCount === 1 ? 'Bill of Materials' : 'Bills of Materials'}.`}
+            </span>
+            <span className="block">
+              Their final quantities and verification will remain unchanged.
+            </span>
+          </DialogDescription>
+        </DialogHeader>
+        {children}
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button disabled={isSaving} onClick={onConfirm}>
+            Confirm edit
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function PatternSetError({
   error,
   action,
@@ -690,7 +695,7 @@ function PatternSetError({
   const message =
     typeof error === 'string'
       ? error
-      : isRejection(error)
+      : isWriteRejection(error)
         ? error.message
         : null
 
@@ -745,14 +750,5 @@ function PatternSetError({
         )}
       </div>
     </div>
-  )
-}
-
-function isRejection(error: unknown): error is ApiRequestError {
-  return (
-    error instanceof ApiRequestError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408
   )
 }

@@ -1145,6 +1145,7 @@ describe('products route', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Activate Product' }))
 
     expect(await screen.findByText('Product activation failed.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
     expect(actionTrigger).toHaveFocus()
 
@@ -1358,6 +1359,8 @@ describe('products route', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Product availability could not be changed.',
     )
+    expect(within(dialog).getByRole('link', { name: 'Check Product in a new tab' }))
+      .toHaveAttribute('href', '/app/products/P-BULK')
     expect(submitButton).toHaveFocus()
     expect(
       within(dialog).getByRole('radio', {

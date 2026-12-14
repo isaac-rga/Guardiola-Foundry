@@ -461,10 +461,7 @@ describe('Pattern Set catalog route', () => {
   it('checks an uncertain save inside the editor without replacing the draft', async () => {
     const user = userEvent.setup()
     let attempts = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = new URL(String(input))
-      if (url.pathname === '/auth/me')
-        return jsonResponse(sessionFixture('operator'))
+    openPatternSetCatalog('operator', (url, init) => {
       if (init?.method === 'POST') {
         attempts++
         throw new TypeError('Lost response')
@@ -475,8 +472,6 @@ describe('Pattern Set catalog route', () => {
         })
       throw new Error(`Unexpected request: ${url.pathname}`)
     })
-    seedStoredSession('operator')
-    renderPatternSetsRoute()
     await user.click(
       await screen.findByRole('button', { name: 'Create Pattern Set' }),
     )
@@ -499,10 +494,7 @@ describe('Pattern Set catalog route', () => {
   it('checks the catalog after a lost restore response without restoring twice', async () => {
     const user = userEvent.setup()
     let attempts = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = new URL(String(input))
-      if (url.pathname === '/auth/me')
-        return jsonResponse(sessionFixture('admin'))
+    openPatternSetCatalog('admin', (url, init) => {
       if (url.pathname === '/pattern-sets')
         return jsonResponse({
           patternSets: [
@@ -518,9 +510,7 @@ describe('Pattern Set catalog route', () => {
         throw new TypeError('Network error')
       }
       throw new Error(`Unexpected request: ${url.pathname}`)
-    })
-    seedStoredSession('admin')
-    renderPatternSetsRoute('/app/pattern-sets?includeRetired=true')
+    }, '/app/pattern-sets?includeRetired=true')
     await user.click(await screen.findByRole('button', { name: 'Restore' }))
     expect(
       await screen.findByText('Could not restore Skirt patterns.'),
@@ -540,10 +530,7 @@ describe('Pattern Set catalog route', () => {
   it('reports failed retirement checks by toast and a rejected retirement in its dialog', async () => {
     const user = userEvent.setup()
     let usageAvailable = false
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = new URL(String(input))
-      if (url.pathname === '/auth/me')
-        return jsonResponse(sessionFixture('operator'))
+    openPatternSetCatalog('operator', (url, init) => {
       if (url.pathname === '/pattern-sets')
         return jsonResponse({ patternSets: [patternSetFixture()] })
       if (url.pathname.endsWith('/usage')) {
@@ -558,8 +545,6 @@ describe('Pattern Set catalog route', () => {
         return jsonResponse({ message: 'Already retired' }, { status: 409 })
       throw new Error(`Unexpected request: ${url.pathname}`)
     })
-    seedStoredSession('operator')
-    renderPatternSetsRoute()
     await user.click(await screen.findByRole('button', { name: 'Retire' }))
     expect(
       await screen.findByText('Could not check usage for Skirt patterns.'),
@@ -578,10 +563,7 @@ describe('Pattern Set catalog route', () => {
   it('keeps usage errors in the editor and rejected edits in the confirmation with the draft intact', async () => {
     const user = userEvent.setup()
     let usageAvailable = false
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = new URL(String(input))
-      if (url.pathname === '/auth/me')
-        return jsonResponse(sessionFixture('operator'))
+    openPatternSetCatalog('operator', (url, init) => {
       if (url.pathname === '/pattern-sets')
         return jsonResponse({ patternSets: [patternSetFixture()] })
       if (url.pathname.endsWith('/usage')) {
@@ -596,8 +578,6 @@ describe('Pattern Set catalog route', () => {
         return jsonResponse({ message: 'Name already taken' }, { status: 409 })
       throw new Error(`Unexpected request: ${url.pathname}`)
     })
-    seedStoredSession('operator')
-    renderPatternSetsRoute()
     await user.click(await screen.findByRole('button', { name: 'Edit' }))
     await user.type(screen.getByLabelText('Pattern Set name'), ' revised')
     await user.click(screen.getByRole('button', { name: 'Save Pattern Set' }))
@@ -695,6 +675,20 @@ describe('Pattern Set catalog route', () => {
     await waitFor(() => expect(mutations).toEqual(['edit', 'retire']))
   })
 })
+
+function openPatternSetCatalog(
+  role: 'admin' | 'operator',
+  respond: (url: URL, init?: RequestInit) => Response,
+  initialEntry?: string,
+) {
+  seedStoredSession(role)
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/auth/me') return jsonResponse(sessionFixture(role))
+    return respond(url, init)
+  })
+  renderPatternSetsRoute(initialEntry)
+}
 
 function renderPatternSetsRoute(initialEntry = '/app/pattern-sets') {
   const router = createRouter({

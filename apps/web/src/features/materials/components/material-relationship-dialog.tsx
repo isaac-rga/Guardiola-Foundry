@@ -30,7 +30,7 @@ import {
   useReplacePreferredSource,
   useUnlinkMaterialSource,
 } from '@/features/materials/api/queries'
-import { ApiRequestError } from '@/lib/api/transport'
+import { ApiRequestError, isWriteRejection } from '@/lib/api/transport'
 import { useSourceDetail, useSourceList } from '@/features/sources/api/queries'
 
 export function MaterialRelationshipDialog({
@@ -553,7 +553,7 @@ function RelationshipError({
   onCheck?: () => Promise<boolean>
 }) {
   const [check, setCheck] = useState<'idle' | 'checking' | 'failed' | 'refreshed'>('idle')
-  const rejected = error instanceof ApiRequestError && error.status < 500 && error.status !== 408
+  const rejected = isWriteRejection(error)
 
   return (
     <div className="space-y-2">

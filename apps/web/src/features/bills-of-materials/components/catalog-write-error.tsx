@@ -1,15 +1,12 @@
 import { AlertTriangleIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { BillOfMaterialsSummary } from '@guardiola-foundry/shared-types'
+import type { BillOfMaterialsDetail, BillOfMaterialsSummary } from '@guardiola-foundry/shared-types'
 
 import { Button } from '@/components/ui/button'
-import { ApiRequestError } from '@/lib/api/transport'
+import { isWriteRejection } from '@/lib/api/transport'
 import { catalogDestination } from './catalog-destination'
 import { useCheckBomCatalog } from '../api/bills-of-materials'
-import {
-  BillOfMaterialsRequestError,
-  BillOfMaterialsRestoreConflictError,
-} from '../api/endpoints'
+import { BillOfMaterialsRestoreConflictError } from '../api/endpoints'
 
 export function CatalogWriteError({
   error,
@@ -29,10 +26,7 @@ export function CatalogWriteError({
   const check = useCheckBomCatalog(token, recordId)
   const rejected =
     error instanceof BillOfMaterialsRestoreConflictError ||
-    ((error instanceof ApiRequestError ||
-      error instanceof BillOfMaterialsRequestError) &&
-      error.status < 500 &&
-      error.status !== 408)
+    isWriteRejection(error)
   const matches = check.data?.filter((bom) =>
     'match' in target
       ? target.match(bom)
@@ -78,14 +72,39 @@ export function CatalogWriteError({
               <p>No matching BOM in the active catalog.</p>
             )}
             {matches?.map((bom) => (
-              <p key={bom.id}>
-                {bom.name} · {bom.id}
-                {bom.kind === 'template' && ` · ${catalogDestination(bom)}`}
-              </p>
+              <SavedBom key={bom.id} bom={bom} />
             ))}
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+function SavedBom({ bom }: { bom: BillOfMaterialsSummary | BillOfMaterialsDetail }) {
+  return (
+    <div className="space-y-1">
+      <p>
+        {bom.name} · {bom.id}
+        {bom.kind === 'template' && ` · ${catalogDestination(bom)}`}
+      </p>
+      {'lines' in bom && (
+        <>
+          <p>Last saved {new Date(bom.updatedAt).toLocaleString()}</p>
+          <p>{bom.description ?? 'No description'}</p>
+          {bom.lines.length === 0 && <p>No saved lines.</p>}
+          <ol className="list-decimal pl-5">
+            {bom.lines.map((line) => (
+              <li key={line.id}>
+                {line.constructionPiece} · {line.material?.name ?? 'No Material'} ·{' '}
+                {line.materialQuantity === null ? 'No quantity' : `${line.materialQuantity} m`} ·{' '}
+                {line.patternSet?.name ?? 'No Pattern Set'} · {line.verification.status}
+                {line.lineNote && ` · ${line.lineNote}`}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
     </div>
   )
 }

@@ -26,6 +26,7 @@ import type {
 
 import {
   ApiRequestError,
+  isWriteRejection,
   getResponseErrorMessage,
   resolveApiUrl,
 } from '@/lib/api/transport'
@@ -240,7 +241,7 @@ export async function retireSource(
 
 export function isUncertainSourceWrite(error: unknown) {
   if (error instanceof SourceLifecycleConflictError || error instanceof SourceValidationError) return false
-  return !(error instanceof ApiRequestError) || error.status >= 500 || error.status === 408
+  return !isWriteRejection(error)
 }
 
 export async function restoreSource(

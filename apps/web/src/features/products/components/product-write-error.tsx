@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { CircleAlert } from 'lucide-react'
 
-import { ApiRequestError } from '@/lib/api/transport'
+import { ApiRequestError, isWriteRejection } from '@/lib/api/transport'
 
 export function ProductWriteError({
   error,
@@ -18,9 +18,10 @@ export function ProductWriteError({
       className="flex gap-2 rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive"
     >
       <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      {error instanceof ApiRequestError ? error.message : (
+      {isWriteRejection(error) ? error.message : (
         <div>
           <p className="font-semibold">Could not confirm {action}.</p>
+          {error instanceof ApiRequestError ? <p>{error.message}</p> : null}
           {productId ? (
             <Link
               to="/app/products/$productId"

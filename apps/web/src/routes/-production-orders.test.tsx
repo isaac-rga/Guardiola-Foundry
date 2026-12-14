@@ -186,6 +186,7 @@ it('lets an Operator register, edit, and archive a Production Order', async () =
     await screen.findByText('Production Order 100042 archived.'),
   ).toBeInTheDocument()
   expect(table.queryByRole('cell', { name: '100042' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Archived orders' })).toHaveFocus()
   await user.click(orderLink)
   expect(
     await screen.findByRole('heading', { name: 'Custom chapel veil' }),
@@ -582,12 +583,13 @@ it.each(['table', 'detail'])(
     expect(screen.getByText('Production Order 01042 unarchived.')).toBeVisible()
     if (source === 'detail') {
       expect(
-        screen.getByRole('link', { name: recovered.name }),
+        await screen.findByRole('link', { name: recovered.name }),
       ).toBeInTheDocument()
     } else {
       expect(
         await screen.findByText('No archived Production Orders.'),
       ).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Active orders' })).toHaveFocus()
     }
   },
 )
@@ -790,9 +792,13 @@ it.each([
   },
 )
 
-it.each(['Register', 'Edit'])(
-  'keeps the %s draft in the dialog through rejection and a lost response',
-  async (action) => {
+it.each([
+  ['Register', 'lost response'],
+  ['Edit', 'lost response'],
+  ['Register', 'request timeout'],
+])(
+  'keeps the %s draft in the dialog through rejection and a %s',
+  async (action, failure) => {
     const user = userEvent.setup()
     const session = {
       tokenType: 'Bearer',
@@ -830,6 +836,8 @@ it.each(['Register', 'Edit'])(
       writes++
       if (writes === 1)
         return Response.json({ message: 'Order rejected.' }, { status: 422 })
+      if (failure === 'request timeout')
+        return Response.json({ message: 'Request timed out.' }, { status: 408 })
       throw new TypeError('Failed to fetch')
     })
     const router = createRouter({

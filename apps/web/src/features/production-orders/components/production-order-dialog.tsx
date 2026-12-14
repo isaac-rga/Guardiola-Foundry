@@ -37,7 +37,7 @@ import {
 import { useSaveProductionOrder } from '@/features/production-orders/api/queries'
 import { formatProductionOrderNumber } from '@/features/production-orders/format-production-order-number'
 import { useNotice } from '@/hooks/use-notice'
-import { ApiRequestError } from '@/lib/api/transport'
+import { isWriteRejection } from '@/lib/api/transport'
 
 export function ProductionOrderDialog({ order }: { order?: ProductionOrder }) {
   const { session } = useAppShell()
@@ -136,8 +136,7 @@ export function ProductionOrderDialog({ order }: { order?: ProductionOrder }) {
                   className="mt-0.5 size-4 shrink-0"
                   aria-hidden="true"
                 />
-                {save.error instanceof ApiRequestError &&
-                save.error.status < 500 ? (
+                {isWriteRejection(save.error) ? (
                   save.error.message
                 ) : (
                   <div>
