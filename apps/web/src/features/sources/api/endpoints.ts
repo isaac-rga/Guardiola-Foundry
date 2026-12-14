@@ -145,7 +145,10 @@ export async function createSource(
       )
     }
 
-    throw new Error(getResponseErrorMessage(body, 'Unable to create Source.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to create Source.'),
+      response.status,
+    )
   }
 
   return createSourceResponseSchema.parse(body)
@@ -179,8 +182,9 @@ export async function updateSource(
       )
     }
 
-    throw new Error(
+    throw new ApiRequestError(
       getResponseErrorMessage(body, 'Unable to save Source changes.'),
+      response.status,
     )
   }
 
@@ -225,10 +229,18 @@ export async function retireSource(
       )
     }
 
-    throw new Error(getResponseErrorMessage(body, 'Unable to retire Source.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to retire Source.'),
+      response.status,
+    )
   }
 
   return retireSourceResponseSchema.parse(body)
+}
+
+export function isUncertainSourceWrite(error: unknown) {
+  if (error instanceof SourceLifecycleConflictError || error instanceof SourceValidationError) return false
+  return !(error instanceof ApiRequestError) || error.status >= 500 || error.status === 408
 }
 
 export async function restoreSource(
@@ -247,7 +259,10 @@ export async function restoreSource(
   const body = await response.json()
 
   if (!response.ok) {
-    throw new Error(getResponseErrorMessage(body, 'Unable to restore Source.'))
+    throw new ApiRequestError(
+      getResponseErrorMessage(body, 'Unable to restore Source.'),
+      response.status,
+    )
   }
 
   return restoreSourceResponseSchema.parse(body)

@@ -83,3 +83,33 @@ it('keeps a replacement visible after the previous notice finishes closing', asy
     vi.useRealTimers()
   }
 })
+
+it('ignores a late result after its owner unmounts', async () => {
+  vi.useFakeTimers()
+  function Example() {
+    const notify = useNotice()
+    return (
+      <button
+        onClick={() => setTimeout(() => notify({ type: 'success', title: 'Saved' }), 10)}
+      >
+        Save
+      </button>
+    )
+  }
+
+  try {
+    const { rerender } = render(
+      <>
+        <Toaster />
+        <Example />
+      </>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    rerender(<Toaster />)
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+  } finally {
+    cleanup()
+    vi.useRealTimers()
+  }
+})
