@@ -737,11 +737,14 @@ describe('Bills of Materials route', () => {
       expect(notice).not.toBeInTheDocument()
       await user.type(catalogName, 'Chapel')
       await user.click(screen.getByRole('button', { name: 'Save to catalog' }))
-      expect(
-        await screen.findByText(
-          `Reusable train saved to ${choice === 'Product' ? 'Product Chapel' : 'Variant Chapel of Jackie'}.`,
-        ),
-      ).toBeInTheDocument()
+      await expectCatalogToast(
+        `Reusable train saved to ${choice === 'Product' ? 'Product Chapel' : 'Variant Chapel of Jackie'}.`,
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Save as product or variant' }),
+        ).toHaveFocus(),
+      )
       expect(payloads).toEqual([
         {
           name: 'Reusable train',
@@ -753,6 +756,76 @@ describe('Bills of Materials route', () => {
       ])
     },
   )
+
+  it('checks a catalog copy without replacing the form or creating another Product', async () => {
+    const user = userEvent.setup()
+    const origin = {
+      ...billOfMaterialsDetailFixture(),
+      kind: 'implementation' as const,
+      productionOrder: { number: 1042, name: 'Atelier order' },
+    }
+    const copy = {
+      ...billOfMaterialsFixture(),
+      id: 'BOM-COPY24',
+      name: 'Reusable train',
+      origin: {
+        id: origin.id,
+        kind: origin.kind,
+        name: origin.name,
+        availability: 'available',
+      },
+      product: { id: 'P-CHAPEL', name: 'Chapel', availability: 'available' },
+    }
+    let attempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path === '/auth/me') return jsonResponse(sessionFixture())
+      if (path === '/bills-of-materials')
+        return jsonResponse(
+          catalogResponse(attempts ? [origin, copy] : [origin]),
+        )
+      if (path === `/bills-of-materials/${origin.id}`)
+        return jsonResponse(origin)
+      if (
+        path === `/bills-of-materials/${origin.id}/templates` &&
+        init?.method === 'POST'
+      ) {
+        attempts++
+        throw new TypeError('Lost response')
+      }
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    seedStoredSession()
+    renderBillsOfMaterialsRoute()
+    await user.click(
+      await screen.findByRole('button', { name: `Actions for ${origin.name}` }),
+    )
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Edit Bill of Materials' }),
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Save as product or variant' }),
+    )
+    const dialog = within(screen.getByRole('dialog'))
+    const name = dialog.getByRole('textbox', { name: 'Product name' })
+    await user.type(name, 'Chapel')
+    await user.type(
+      dialog.getByRole('textbox', { name: 'Template name' }),
+      'Reusable train',
+    )
+    await user.click(dialog.getByRole('button', { name: 'Save to catalog' }))
+    await user.click(
+      await dialog.findByRole('button', { name: 'Check catalog' }),
+    )
+    expect(
+      await dialog.findByText(/Reusable train.*Product Chapel/),
+    ).toBeVisible()
+    expect(name).toHaveValue('Chapel')
+    expect(dialog.getByRole('textbox', { name: 'Template name' })).toHaveValue(
+      'Reusable train',
+    )
+    expect(attempts).toBe(1)
+  })
 
   const entryPoints = ['catalog', 'open Implementation']
   it.each(entryPoints)('derives a Template via the %s', async (entryPoint) => {
@@ -1891,6 +1964,16 @@ describe('Bills of Materials route', () => {
     await waitFor(() =>
       expect(associationBodies).toEqual([{ productId: 'P-JACKIE' }]),
     )
+    await expectCatalogToast(
+      'Jackie base construction associated with Product Jackie.',
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', {
+          name: 'Actions for Jackie base construction',
+        }),
+      ).toHaveFocus(),
+    )
     const row = screen
       .getByText('Jackie base construction')
       .closest('tr') as HTMLTableRowElement
@@ -1909,6 +1992,65 @@ describe('Bills of Materials route', () => {
     expect(
       screen.getByRole('menuitem', { name: 'Edit Bill of Materials' }),
     ).toBeInTheDocument()
+  })
+
+  it('checks the selected destination after losing a Product association response', async () => {
+    const user = userEvent.setup()
+    const template = billOfMaterialsFixture()
+    const product = productFixture()
+    let attempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path === '/auth/me') return jsonResponse(sessionFixture())
+      if (path === '/products')
+        return jsonResponse({ products: [product], collections: [] })
+      if (path === '/bills-of-materials') {
+        return jsonResponse(
+          catalogResponse([
+            {
+              ...template,
+              product: attempts
+                ? {
+                    id: product.id,
+                    name: product.name,
+                    availability: 'available',
+                  }
+                : null,
+            },
+          ]),
+        )
+      }
+      if (
+        path === `/bills-of-materials/${template.id}/product` &&
+        init?.method === 'POST'
+      ) {
+        attempts++
+        throw new TypeError('Lost response')
+      }
+      throw new Error(`Unexpected request: ${path}`)
+    })
+
+    seedStoredSession()
+    renderBillsOfMaterialsRoute()
+    await user.click(
+      await screen.findByRole('button', {
+        name: `Actions for ${template.name}`,
+      }),
+    )
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Associate Product' }),
+    )
+    const dialog = within(screen.getByRole('dialog'))
+    await user.click(
+      await dialog.findByRole('button', { name: /Jackie.*P-JACKIE/ }),
+    )
+    await user.click(
+      await dialog.findByRole('button', { name: 'Check catalog' }),
+    )
+    expect(
+      await dialog.findByText(/Jackie base construction.*Product Jackie/),
+    ).toBeVisible()
+    expect(attempts).toBe(1)
   })
 
   it('associates a Product Variant and displays it in the catalog and BOM detail', async () => {
@@ -2007,9 +2149,9 @@ describe('Bills of Materials route', () => {
     expect(row.getByText(/Jackie.*P-JACKIE/)).toBeInTheDocument()
     expect(associationBodies).toEqual([{ productVariantId: variant.id }])
     await waitFor(() => expect(actions).toHaveFocus())
-    expect(
-      row.getByText('Template associated with Chapel Train.'),
-    ).toHaveAttribute('aria-live', 'polite')
+    await expectCatalogToast(
+      'Jackie base construction associated with Variant Chapel Train of Jackie.',
+    )
     await user.click(actions)
     expect(
       screen.queryByRole('menuitem', { name: /^Associate/ }),
@@ -3046,6 +3188,48 @@ describe('Bills of Materials route', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('checks the active catalog after a lost delete response without repeating the write', async () => {
+    const user = userEvent.setup()
+    const template = billOfMaterialsFixture()
+    let attempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path === '/auth/me') return jsonResponse(sessionFixture())
+      if (path === '/bills-of-materials') {
+        return jsonResponse(catalogResponse(attempts ? [] : [template]))
+      }
+      if (
+        path === `/bills-of-materials/${template.id}` &&
+        init?.method === 'DELETE'
+      ) {
+        attempts++
+        throw new TypeError('Lost response')
+      }
+      throw new Error(`Unexpected request: ${path}`)
+    })
+
+    seedStoredSession()
+    renderBillsOfMaterialsRoute()
+    await user.click(
+      await screen.findByRole('button', {
+        name: `Actions for ${template.name}`,
+      }),
+    )
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Delete Bill of Materials' }),
+    )
+    const dialog = within(screen.getByRole('dialog'))
+    await user.click(dialog.getByRole('button', { name: 'Delete BOM' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Could not confirm the change.',
+    )
+    await user.click(dialog.getByRole('button', { name: 'Check catalog' }))
+    expect(
+      await dialog.findByText('No matching BOM in the active catalog.'),
+    ).toBeVisible()
+    expect(attempts).toBe(1)
+  })
+
   it('confirms deletion with Association and descendant lineage', async () => {
     const user = userEvent.setup()
     const template = {
@@ -3091,6 +3275,66 @@ describe('Bills of Materials route', () => {
     expect(
       await screen.findByText('No Bills of Materials registered yet.'),
     ).toBeInTheDocument()
+    await expectCatalogToast('Jackie base construction deleted.')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Create Template' }),
+      ).toHaveFocus(),
+    )
+  })
+
+  it('restores an Implementation and returns focus to the row actions', async () => {
+    const user = userEvent.setup()
+    const implementation = {
+      ...billOfMaterialsDetailFixture(),
+      kind: 'implementation' as const,
+      product: null,
+      name: 'Atelier sample',
+      productionOrder: { number: 1042, name: 'Atelier order' },
+    }
+    let restored = false
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me')
+        return jsonResponse(sessionFixture('admin'))
+      if (url.pathname === '/bills-of-materials') {
+        return jsonResponse(
+          catalogResponse(
+            restored
+              ? [implementation]
+              : [
+                  {
+                    ...implementation,
+                    deletedAt: '2026-09-11T12:00:00.000Z',
+                    readOnlyReason: 'bom-deleted',
+                  },
+                ],
+          ),
+        )
+      }
+      if (
+        url.pathname === `/bills-of-materials/${implementation.id}/restore` &&
+        init?.method === 'POST'
+      ) {
+        restored = true
+        return jsonResponse(implementation)
+      }
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+
+    seedStoredSession('admin')
+    renderBillsOfMaterialsRoute()
+    await includeDeletedBillsOfMaterials(user)
+    const actions = screen.getByRole('button', {
+      name: 'Actions for Atelier sample',
+    })
+    await user.click(actions)
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Restore Bill of Materials' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Restore BOM' }))
+    await expectCatalogToast('Atelier sample restored.')
+    await waitFor(() => expect(actions).toHaveFocus())
   })
 
   it('lets an Admin include and open a deleted Bill of Materials read-only', async () => {
@@ -3367,11 +3611,11 @@ describe('Bills of Materials route', () => {
       )
       expect(dialog).toHaveTextContent(`reclaims its ${owner} slot`)
       await user.click(screen.getByRole('button', { name: 'Restore BOM' }))
-      expect(await screen.findByRole('alert')).toHaveTextContent(
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         'Restore blocked by Jackie replacement.',
       )
       expect(
-        screen.getByRole('button', { name: 'Open Jackie replacement' }),
+        within(dialog).getByRole('button', { name: 'Open Jackie replacement' }),
       ).toBeInTheDocument()
     },
   )
@@ -3502,6 +3746,14 @@ function mockCatalogRequests(
     if (url.pathname === '/bills-of-materials') return respond(url)
     throw new Error(`Unexpected request: ${url.pathname}`)
   })
+}
+
+async function expectCatalogToast(message: string) {
+  expect(await screen.findByText(message)).toBeVisible()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(
+    screen.getAllByRole('button', { name: 'Dismiss notification' }),
+  ).toHaveLength(1)
 }
 
 function renderBillsOfMaterialsRoute(

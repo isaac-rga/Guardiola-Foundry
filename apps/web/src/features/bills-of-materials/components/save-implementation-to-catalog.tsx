@@ -1,8 +1,8 @@
 import { useId, useState } from 'react'
-import { AlertTriangleIcon } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { saveImplementationToCatalogRequestSchema } from '@guardiola-foundry/shared-validation'
+import { useNotice } from '@/hooks/use-notice'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -32,6 +32,8 @@ import {
 } from '@/components/ui/select'
 import { useProductList } from '@/features/products/api/products'
 import { useDeriveBillOfMaterialsTemplate } from '../api/bills-of-materials'
+import { catalogDestination } from './catalog-destination'
+import { CatalogWriteError } from './catalog-write-error'
 import { BillOfMaterialsRequestError } from '../api/endpoints'
 
 export function SaveImplementationToCatalog({
@@ -44,7 +46,7 @@ export function SaveImplementationToCatalog({
   disabled: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const [announcement, setAnnouncement] = useState('')
+  const notify = useNotice()
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -57,15 +59,10 @@ export function SaveImplementationToCatalog({
           originId={originId}
           token={token}
           onSaved={(message) => {
-            setAnnouncement(message)
             setOpen(false)
+            notify({ type: 'success', title: message })
           }}
         />
-      )}
-      {announcement && (
-        <p role="status" className="text-sm">
-          {announcement}
-        </p>
       )}
     </Dialog>
   )
@@ -101,11 +98,7 @@ function CatalogForm({
   const submit = form.handleSubmit(async (payload) => {
     try {
       const template = await mutation.deriveTemplate(payload)
-      const variant = template.productVariant
-      const association = variant
-        ? `Variant ${variant.name} of ${variant.product.name}`
-        : `Product ${template.product!.name}`
-      onSaved(`${template.name} saved to ${association}.`)
+      onSaved(`${template.name} saved to ${catalogDestination(template)}.`)
     } catch {
       // Keep the form open with the server error and the Operator's entries.
     }
@@ -237,14 +230,12 @@ function CatalogForm({
               )}
             />
             {mutation.saveError && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-2xl border border-destructive/20 bg-destructive/8 p-3 text-sm text-destructive"
+              <CatalogWriteError
+                token={token}
+                error={mutation.saveError}
+                id={originId}
+                copies
               >
-                <AlertTriangleIcon
-                  aria-hidden="true"
-                  className="mt-0.5 size-4 shrink-0"
-                />
                 {duplicateCatalog ? (
                   <div className="min-w-0">
                     <p className="font-semibold wrap-anywhere">
@@ -257,10 +248,8 @@ function CatalogForm({
                       the catalog.
                     </p>
                   </div>
-                ) : (
-                  <p>{mutation.saveError.message}</p>
-                )}
-              </div>
+                ) : null}
+              </CatalogWriteError>
             )}
             <Button
               type="submit"

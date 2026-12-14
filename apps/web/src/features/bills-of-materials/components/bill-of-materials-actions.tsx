@@ -13,6 +13,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useAssociateBillOfMaterialsTemplate } from '../api/bills-of-materials'
+import { catalogDestination } from './catalog-destination'
+import { CatalogWriteError } from './catalog-write-error'
 import { TemplateProductPickerDialog } from './template-product-scope'
 import { TemplateProductVariantPickerDialog } from './template-product-variant-picker-dialog'
 
@@ -23,6 +25,7 @@ export function BillOfMaterialsActions({
   isAdmin,
   isDeleted,
   readOnlyReason,
+  onAssociated,
   onDelete,
   onEdit,
   onRestore,
@@ -35,15 +38,15 @@ export function BillOfMaterialsActions({
   isAdmin: boolean
   isDeleted: boolean
   readOnlyReason: BillOfMaterialsReadOnlyReason
-  onDelete: () => void
+  onAssociated: (title: string) => void
+  onDelete: (trigger: HTMLButtonElement | null) => void
   onDeriveTemplate: () => void
   onEdit: () => void
-  onRestore: () => void
+  onRestore: (trigger: HTMLButtonElement | null) => void
   token: string
 }) {
   const actionsTrigger = useRef<HTMLButtonElement>(null)
   const [picker, setPicker] = useState<'product' | 'variant' | null>(null)
-  const [announcement, setAnnouncement] = useState('')
   const association = useAssociateBillOfMaterialsTemplate(
     token,
     billOfMaterialsId,
@@ -61,14 +64,22 @@ export function BillOfMaterialsActions({
   async function associate(payload: AssociateBillOfMaterialsTemplateRequest) {
     try {
       const template = await association.associateTemplate(payload)
-      const destination = template.productVariant ?? template.product
       setPicker(null)
-      if (destination)
-        setAnnouncement(`Template associated with ${destination.name}.`)
+      onAssociated(
+        `${template.name} associated with ${catalogDestination(template)}.`,
+      )
     } catch {
       // Keep the picker open so the Operator can see the error and choose again.
     }
   }
+
+  const error = association.associationError && (
+    <CatalogWriteError
+      error={association.associationError}
+      token={token}
+      id={billOfMaterialsId}
+    />
+  )
 
   return (
     <>
@@ -106,19 +117,28 @@ export function BillOfMaterialsActions({
             </>
           ) : null}
           {isDeleted && isAdmin && !orderUnavailable ? (
-            <DropdownMenuItem onSelect={onRestore}>
+            <DropdownMenuItem
+              onSelect={() => onRestore(actionsTrigger.current)}
+            >
               Restore Bill of Materials
             </DropdownMenuItem>
           ) : null}
           {!isDeleted && !orderUnavailable ? (
-            <DropdownMenuItem onSelect={onDelete} variant="destructive">
+            <DropdownMenuItem
+              onSelect={() => onDelete(actionsTrigger.current)}
+              variant="destructive"
+            >
               Delete Bill of Materials
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       <TemplateProductPickerDialog
-        error={association.associationError}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          actionsTrigger.current?.focus()
+        }}
+        error={error}
         isAssociating={association.isAssociating}
         open={picker === 'product'}
         token={token}
@@ -129,7 +149,7 @@ export function BillOfMaterialsActions({
       />
       {picker === 'variant' ? (
         <TemplateProductVariantPickerDialog
-          error={association.associationError}
+          error={error}
           isAssociating={association.isAssociating}
           onClose={() => setPicker(null)}
           onCloseAutoFocus={(event) => {
@@ -140,9 +160,6 @@ export function BillOfMaterialsActions({
           token={token}
         />
       ) : null}
-      <span aria-atomic="true" aria-live="polite" className="sr-only">
-        {announcement}
-      </span>
     </>
   )
 }

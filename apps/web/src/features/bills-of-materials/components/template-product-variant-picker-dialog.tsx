@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -29,7 +29,7 @@ export function TemplateProductVariantPickerDialog({
   onSelect,
   token,
 }: {
-  error: Error | null
+  error: ReactNode
   isAssociating: boolean
   onClose: () => void
   onCloseAutoFocus: (event: Event) => void
@@ -106,7 +106,7 @@ export function TemplateProductVariantPickerDialog({
         {variants.loadError ? (
           <p role="alert">{variants.loadError.message}</p>
         ) : null}
-        {error ? <p role="alert">{error.message}</p> : null}
+        {error}
         {selectedProduct &&
         !variants.isLoading &&
         !variants.loadError &&

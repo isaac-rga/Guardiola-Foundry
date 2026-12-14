@@ -95,8 +95,9 @@ export async function deleteBillOfMaterials(
   })
   if (!response.ok) {
     const body = await response.json()
-    throw new Error(
+    throw new ApiRequestError(
       getResponseErrorMessage(body, 'Unable to delete the Bill of Materials.'),
+      response.status,
     )
   }
 }
@@ -121,8 +122,9 @@ export async function restoreBillOfMaterials(
         conflict.data.conflictingBillOfMaterials,
       )
     }
-    throw new Error(
+    throw new ApiRequestError(
       getResponseErrorMessage(body, 'Unable to restore the Bill of Materials.'),
+      response.status,
     )
   }
   return billOfMaterialsDetailSchema.parse(body)
@@ -151,13 +153,14 @@ export async function associateBillOfMaterialsTemplate(
   )
   const body = await response.json()
   if (!response.ok) {
-    throw new Error(
+    throw new ApiRequestError(
       getResponseErrorMessage(
         body,
         isVariant
           ? 'Unable to associate the Product Variant.'
           : 'Unable to associate the Product.',
       ),
+      response.status,
     )
   }
   return billOfMaterialsDetailSchema.parse(body)

@@ -82,6 +82,8 @@ describe('Source create route', () => {
     expect(
       await screen.findByRole('heading', { name: 'New Silk Organza' }),
     ).toBeInTheDocument()
+    expect(await screen.findByText('Source New Silk Organza created.')).toBeVisible()
+    expect(screen.getAllByRole('button', { name: 'Dismiss notification' })).toHaveLength(1)
     expect(screen.getByText('Cost needs attention')).toBeInTheDocument()
     expect(screen.getByText('Data needs attention')).toBeInTheDocument()
 
@@ -145,6 +147,32 @@ describe('Source create route', () => {
     expect(screen.getByLabelText('Source Name')).toHaveValue('Entered Source')
     expect(screen.getByLabelText('Vendor')).toHaveValue('Entered Vendor')
     expect(screen.getByLabelText('Purchase Price')).toHaveValue(18.5)
+  })
+
+  it('keeps the draft and offers a catalog check after a lost create response', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/auth/me')) return sessionResponse('operator')
+      if (String(input).endsWith('/sources') && init?.method === 'POST') {
+        throw new TypeError('Failed to fetch')
+      }
+      throw new Error(`Unexpected request: ${input}`)
+    })
+    seedStoredSession('operator')
+    renderSourceCreateRoute('/app/sources/new')
+
+    await user.type(await screen.findByLabelText('Source Name'), 'Organza')
+    await user.type(screen.getByLabelText('Vendor'), 'Maison')
+    await user.type(screen.getByLabelText('Price Date'), '2026-09-01')
+    await user.type(screen.getByLabelText('Purchase Price'), '18')
+    await user.click(screen.getByRole('button', { name: 'Create Source' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm')
+    const check = screen.getByRole('link', { name: 'Check the catalog in a new tab' })
+    expect(check).toHaveAttribute('href', '/app/sources?search=Organza')
+    expect(check).toHaveAttribute('target', '_blank')
+    expect(screen.getByLabelText('Source Name')).toHaveValue('Organza')
+    expect(screen.getByLabelText('Vendor')).toHaveValue('Maison')
   })
 
   it('blocks invalid commercial-core values at the form boundary without discarding input', async () => {

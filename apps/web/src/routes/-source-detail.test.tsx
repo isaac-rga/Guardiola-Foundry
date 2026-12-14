@@ -114,6 +114,11 @@ describe('Source detail route', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Confirm retirement' }))
 
     expect(await screen.findByRole('heading', { name: 'Sources' })).toBeInTheDocument()
+    expect(await screen.findByText('Source Italian Silk Crepe retired.')).toBeVisible()
+    expect(screen.getAllByRole('button', { name: 'Dismiss notification' })).toHaveLength(1)
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Create Source' })).toHaveFocus(),
+    )
     expect(fetchSpy).toHaveBeenCalledWith(
       'http://localhost:3333/sources/S-0001',
       expect.objectContaining({
@@ -180,6 +185,88 @@ describe('Source detail route', () => {
     )
     expect(within(dialog).getByText('Champagne Structure Satin')).toBeInTheDocument()
     expect(within(dialog).getByText('M-0002')).toBeInTheDocument()
+  })
+
+  it('offers a status check inside the dialog after an uncertain retirement', async () => {
+    const user = userEvent.setup()
+    const active = sourceDetailResponse()
+    active.source.linkedMaterials[0].relationship = 'alternate'
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me') return sessionResponse('admin')
+      if (url.pathname === '/sources/S-0001' && init?.method === 'GET') {
+        return jsonResponse(active)
+      }
+      if (url.pathname === '/sources/S-0001' && init?.method === 'DELETE') {
+        return jsonResponse({ message: 'Service unavailable' }, { status: 503 })
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    seedStoredSession('admin')
+    renderSourceDetailRoute('/app/sources/S-0001')
+
+    const trigger = await screen.findByRole('button', { name: 'Retire Source' })
+    await user.click(trigger)
+    const dialog = within(screen.getByRole('dialog'))
+    await user.click(dialog.getByRole('button', { name: 'Confirm retirement' }))
+
+    const alert = await dialog.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not confirm retirement')
+    expect(within(alert).getByRole('link')).toHaveAttribute('href', '/app/sources/S-0001')
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
+  it('shows the reason for a rejected restore in one notice', async () => {
+    const user = userEvent.setup()
+    const retired = sourceDetailResponse()
+    retired.source.sourceStatus = 'retired'
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me') return sessionResponse('admin')
+      if (url.pathname === '/sources/S-0001') return jsonResponse(retired)
+      if (url.pathname === '/sources/S-0001/restore' && init?.method === 'POST') {
+        return jsonResponse({ message: 'Source no longer exists.' }, { status: 404 })
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    seedStoredSession('admin')
+    renderSourceDetailRoute('/app/sources/S-0001')
+
+    await user.click(await screen.findByRole('button', { name: 'Restore Source' }))
+
+    expect(await screen.findByText('Could not restore Source Italian Silk Crepe.')).toBeVisible()
+    expect(screen.getByText('Source no longer exists.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
+    expect(screen.getByText('Retired')).toBeVisible()
+  })
+
+  it('checks status after a lost restore response without restoring twice', async () => {
+    const user = userEvent.setup()
+    const detail = sourceDetailResponse()
+    detail.source.sourceStatus = 'retired'
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/auth/me') return sessionResponse('admin')
+      if (url.pathname === '/sources/S-0001' && init?.method === 'GET') {
+        return jsonResponse(detail)
+      }
+      if (url.pathname === '/sources/S-0001/restore' && init?.method === 'POST') {
+        detail.source.sourceStatus = 'active'
+        throw new TypeError('Failed to fetch')
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    seedStoredSession('admin')
+    renderSourceDetailRoute('/app/sources/S-0001')
+
+    await user.click(await screen.findByRole('button', { name: 'Restore Source' }))
+
+    expect(await screen.findByText('Could not confirm restoration of Source Italian Silk Crepe.')).toBeVisible()
+    expect(screen.getByText('Retired')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Refresh Source' }))
+    expect(await screen.findByRole('button', { name: 'Retire Source' })).toBeVisible()
+    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
   })
 
   it('lets Admins restore a Retired Source without reinstating Preferred status', async () => {
