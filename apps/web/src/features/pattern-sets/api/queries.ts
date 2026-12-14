@@ -57,6 +57,7 @@ export function usePatternSets(token: string, includeRetired: boolean) {
   return {
     patternSets: listQuery.data?.patternSets ?? [],
     isLoading: listQuery.isLoading,
+    checkCatalog: listQuery.refetch,
     loadError: listQuery.error,
     recoverDefault: () =>
       queryClient.invalidateQueries({
@@ -66,8 +67,11 @@ export function usePatternSets(token: string, includeRetired: boolean) {
       }),
     isSaving: saveMutation.isPending,
     isChangingStatus: retireMutation.isPending || restoreMutation.isPending,
+    resetSave: saveMutation.reset,
+    submittedName: saveMutation.variables?.values.name,
     saveError: saveMutation.error,
-    statusError: retireMutation.error ?? restoreMutation.error,
+    resetRetire: retireMutation.reset,
+    retireError: retireMutation.error,
     savePatternSet: saveMutation.mutateAsync,
     retirePatternSet: retireMutation.mutateAsync,
     restorePatternSet: restoreMutation.mutateAsync,
