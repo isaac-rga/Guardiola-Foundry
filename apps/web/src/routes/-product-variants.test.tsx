@@ -98,6 +98,9 @@ describe('Product Variants on the product route', () => {
     })
     expect(await screen.findByText('Jackie Boutique')).toBeInTheDocument()
 
+    expect(await screen.findAllByText('Added Jackie Boutique.')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add Product Variant' })).toHaveFocus())
     const boutiqueRow = screen.getByText('Jackie Boutique').closest('tr')
     expect(boutiqueRow).not.toBeNull()
     await user.click(
@@ -128,6 +131,7 @@ describe('Product Variants on the product route', () => {
       )
     })
 
+    expect(await screen.findAllByText('Saved Jackie Retail.')).toHaveLength(1)
     const retailRow = (await screen.findByText('Jackie Retail')).closest('tr')
     expect(retailRow).not.toBeNull()
     expect(within(retailRow as HTMLTableRowElement).getByText('Inactive')).toBeInTheDocument()
@@ -312,6 +316,30 @@ describe('Product Variants on the product route', () => {
     expect(screen.getByText('Jackie Showroom')).toBeInTheDocument()
   })
 
+  it('keeps a rejected last Variant deletion in its confirmation dialog', async () => {
+    const user = userEvent.setup()
+    mockProductVariantRequests((_url, method) => {
+      if (method === 'DELETE') {
+        return jsonResponse({ message: 'Cannot delete the last Product Variant.' }, { status: 409 })
+      }
+      return jsonResponse({
+        variants: [
+          variantFixture({ id: 'PV-BASE01', name: 'Base' }),
+          variantFixture({ id: 'PV-SHOW01', name: 'Jackie Showroom' })
+        ]
+      })
+    })
+    seedStoredSession()
+    renderProductRoute()
+    const row = await screen.findByRole('row', { name: /Jackie Showroom/ })
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete Jackie Showroom?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete Product Variant' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Cannot delete the last Product Variant.')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByText('Cannot delete the last Product Variant.')).not.toBeInTheDocument()
+  })
+
   it('confirms deletion with Product context and lets an Admin include and restore the Variant', async () => {
     const user = userEvent.setup()
     const baseVariant = variantFixture({ id: 'PV-BASE01', name: 'Base' })
@@ -384,6 +412,9 @@ describe('Product Variants on the product route', () => {
     await waitFor(() => {
       expect(screen.queryByText('Jackie Showroom')).not.toBeInTheDocument()
     })
+
+    const feedback = await screen.findByText('Deleted Jackie Showroom.')
+    await waitFor(() => expect(feedback).toHaveFocus())
 
     await includeDeletedVariants(user)
 
@@ -670,7 +701,8 @@ describe('Product Variants on the product route', () => {
       await screen.findByText(
         'Restore blocked: another Product Variant in this Product already uses this name.'
       )
-    ).toHaveAttribute('role', 'alert')
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
     expect(screen.getByText('Jackie Showroom')).toBeInTheDocument()
     expect(within(deletedVariantRow as HTMLTableRowElement).getByText('Deleted')).toBeInTheDocument()
   })
@@ -692,7 +724,7 @@ function mockProductVariantRequests(
     if (url.pathname === '/products' && init?.method === 'GET') {
       return jsonResponse({ products: [productDetailFixture().product], collections: [] })
     }
-    if (url.pathname === '/products/P-JACKIE/variants') {
+    if (url.pathname.startsWith('/products/P-JACKIE/variants')) {
       const response = await respond(url, init?.method)
       if (response) return response
     }

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
+import { ProductWriteError } from '@/features/products/components/product-write-error'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -23,6 +24,10 @@ export function ProductAvailabilityAction({
   disabled,
   hasActiveVariants,
   isChangingAvailability,
+  onActivationError,
+  resetAvailabilityError,
+  productId,
+  productName,
   productStatus,
 }: {
   availabilityError: Error | null
@@ -32,8 +37,13 @@ export function ProductAvailabilityAction({
   disabled: boolean
   hasActiveVariants: boolean
   isChangingAvailability: boolean
+  resetAvailabilityError: () => void
+  onActivationError: (error: unknown) => void
+  productId: string
+  productName: string
   productStatus: ProductStatus
 }) {
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
@@ -43,14 +53,15 @@ export function ProductAvailabilityAction({
     try {
       await changeAvailability({ type: 'activate' })
       setSuccessMessage('Product activated.')
-    } catch {
-      // The mutation exposes action-specific error feedback below.
+    } catch (error) {
+      onActivationError(error)
     }
   }
 
   return (
     <div className="flex flex-col items-end gap-2">
       <Button
+        ref={buttonRef}
         type="button"
         variant="outline"
         disabled={disabled || isChangingAvailability}
@@ -58,6 +69,7 @@ export function ProductAvailabilityAction({
           setSuccessMessage(null)
 
           if (productStatus === 'active') {
+            resetAvailabilityError()
             setIsDialogOpen(true)
             return
           }
@@ -80,15 +92,6 @@ export function ProductAvailabilityAction({
         </p>
       ) : null}
 
-      {availabilityError && !isDialogOpen ? (
-        <p
-          className="rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
-          role="alert"
-        >
-          {availabilityError.message}
-        </p>
-      ) : null}
-
       {successMessage ? (
         <p
           className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700"
@@ -99,11 +102,14 @@ export function ProductAvailabilityAction({
       ) : null}
 
       <ProductInactivationDialog
+        productId={productId}
+        productName={productName}
         availabilityError={availabilityError}
         changeAvailability={changeAvailability}
         hasActiveVariants={hasActiveVariants}
         isChangingAvailability={isChangingAvailability}
         open={isDialogOpen}
+        returnFocusRef={buttonRef}
         onOpenChange={setIsDialogOpen}
         onSuccess={setSuccessMessage}
       />
@@ -121,6 +127,8 @@ export function ProductInactivationDialog({
   onSuccess,
   open,
   returnFocusRef,
+  productId,
+  productName,
   variantLoadError = null,
 }: {
   availabilityError: Error | null
@@ -134,6 +142,8 @@ export function ProductInactivationDialog({
   onSuccess: (message: string) => void
   open: boolean
   returnFocusRef?: RefObject<HTMLButtonElement | null>
+  productId: string
+  productName: string
   variantLoadError?: Error | null
 }) {
   const [inactivationScope, setInactivationScope] = useState<
@@ -213,9 +223,7 @@ export function ProductInactivationDialog({
         )}
 
         {availabilityError ? (
-          <p className="text-sm text-destructive" role="alert">
-            {availabilityError.message}
-          </p>
+          <ProductWriteError error={availabilityError} action={`inactivating ${productName}`} productId={productId} />
         ) : null}
 
         <DialogFooter>
@@ -259,8 +267,8 @@ export function ProductInactivationDialog({
       await changeAvailability({ type: 'inactivate', inactivateVariants })
       onSuccess(
         inactivateVariants
-          ? 'Product and active Product Variants inactivated.'
-          : 'Product inactivated.',
+          ? `${productName} and active Product Variants inactivated.`
+          : `${productName} inactivated. Variant statuses unchanged.`,
       )
       handleOpenChange(false)
     } catch {

@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form'
 
 import { PageHeader } from '@/components/app/page-header'
 import { StatusBadge } from '@/components/app/status-badge'
+import { ProductWriteError } from '@/features/products/components/product-write-error'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -59,6 +60,8 @@ import type {
   ProductCatalogRouteSearch,
 } from '@/features/products/product-catalog-filters'
 import { findDuplicateProductName } from '@/features/products/utils/product-name-warning'
+import { productActionError } from '@/features/products/utils/product-action-error'
+import { useNotice } from '@/hooks/use-notice'
 import { ApiRequestError } from '@/lib/api/transport'
 import { createProductRequestSchema } from '@guardiola-foundry/shared-validation'
 import type {
@@ -117,15 +120,14 @@ export function ProductManagementPage({
   onDismissDeletedFeedback?: () => void
 }) {
   const { session } = useAppShell()
+  const createButtonRef = useRef<HTMLButtonElement>(null)
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [searchValue, setSearchValue] = useState(filters.search ?? '')
-  const [createFeedbackMessage, setCreateFeedbackMessage] = useState<
-    string | null
-  >(null)
+  const notify = useNotice()
   const [actionFeedback, setActionFeedback] =
     useState<ProductActionFeedback | null>(null)
   const actionFeedbackRef = useRef<HTMLParagraphElement>(null)
-  const [submissionError, setSubmissionError] = useState<string | null>(null)
+  const [submissionError, setSubmissionError] = useState<unknown>(null)
   const isAdmin = session.user.role === 'admin'
   const lifecycleFilter = filters.lifecycleStatus ?? 'all'
   const productStatusFilter = filters.productStatus ?? 'all'
@@ -184,17 +186,14 @@ export function ProductManagementPage({
   }, [actionFeedback])
 
   const onSubmit = form.handleSubmit(async (values) => {
-    setCreateFeedbackMessage(null)
     setSubmissionError(null)
     try {
       const createdProduct = await createProductRecord(values)
       resetCreateForm()
-      setCreateFeedbackMessage(`Created ${createdProduct.name}.`)
+      notify({ type: 'success', title: `Created ${createdProduct.name}.` })
       setIsCreateDialogOpen(false)
     } catch (error) {
-      setSubmissionError(
-        error instanceof Error ? error.message : 'Unable to create product.',
-      )
+      setSubmissionError(error)
     }
   })
 
@@ -355,7 +354,7 @@ export function ProductManagementPage({
         title="Products"
         description="Work from the full visible product set, find records quickly by name, and keep lifecycle and registration context compact in one operational list."
         action={
-          <Button onClick={() => setIsCreateDialogOpen(true)} type="button">
+          <Button ref={createButtonRef} onClick={() => setIsCreateDialogOpen(true)} type="button">
             Create product
           </Button>
         }
@@ -384,24 +383,11 @@ export function ProductManagementPage({
             </div>
           ) : null}
 
-          {createFeedbackMessage ? (
-            <p
-              className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700"
-              role="status"
-            >
-              {createFeedbackMessage}
-            </p>
-          ) : null}
-
           {actionFeedback ? (
             <p
               ref={actionFeedbackRef}
-              className={
-                actionFeedback.type === 'success'
-                  ? 'rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700'
-                  : 'rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive'
-              }
-              role={actionFeedback.type === 'success' ? 'status' : 'alert'}
+              className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700"
+              role="status"
               tabIndex={actionFeedback.focus ? -1 : undefined}
             >
               {actionFeedback.message}
@@ -593,6 +579,10 @@ export function ProductManagementPage({
                           isAdmin={isAdmin}
                           product={product}
                           token={session.token}
+                          onError={(action, error) => {
+                            setActionFeedback(null)
+                            notify(productActionError(error, action, product.name, productsQuery.refetch))
+                          }}
                           onFeedback={setActionFeedback}
                         />
                       </TableCell>
@@ -606,7 +596,12 @@ export function ProductManagementPage({
       </Card>
 
       <Dialog open={isCreateDialogOpen} onOpenChange={handleCreateDialogChange}>
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            createButtonRef.current?.focus()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Create product</DialogTitle>
             <DialogDescription>
@@ -676,12 +671,7 @@ export function ProductManagementPage({
               </div>
 
               {submissionError ? (
-                <p
-                  className="rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive"
-                  role="alert"
-                >
-                  {submissionError}
-                </p>
+                <ProductWriteError error={submissionError} action="creating the Product" />
               ) : null}
 
               {isCreatePending ? (

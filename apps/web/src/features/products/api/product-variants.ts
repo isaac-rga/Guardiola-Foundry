@@ -105,6 +105,7 @@ export function useProductVariants(
     variants: isRevalidatingHistory
       ? currentVariants
       : (includeDeleted ? historyVariants : defaultVariants) ?? [],
+    refresh: variantsQuery.refetch,
     recoverDefault: currentVariantsQuery.refetch,
     isLoading: isRevalidatingHistory ? !isUpdating : variantsQuery.isLoading,
     isUpdating,

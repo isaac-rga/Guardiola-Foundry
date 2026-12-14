@@ -142,14 +142,34 @@ describe('products route', () => {
     })
 
     expect(
-      await screen.findByText('Created Valencia Gown.'),
-    ).toBeInTheDocument()
+      await screen.findAllByText('Created Valencia Gown.'),
+    ).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create product' })).toHaveFocus())
     const createdProductRow = await screen.findByRole('row', {
       name: /Valencia Gown/,
     })
     expect(within(createdProductRow).getByText('Active')).toBeInTheDocument()
     expect(screen.queryByText('P-AB12CD')).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('offers to check the catalog without replacing an uncertain creation draft', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/auth/me')) return authMeResponse()
+      if (init?.method === 'POST') throw new TypeError('Failed to fetch')
+      return jsonResponse({ products: [], collections: [] })
+    })
+    seedStoredSession()
+    renderProductsRoute()
+    await user.click(await screen.findByRole('button', { name: 'Create product' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.type(dialog.getByLabelText('Product name'), 'Valencia')
+    await user.click(dialog.getByRole('button', { name: 'Create product' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Could not confirm')
+    expect(dialog.getByRole('link', { name: /Check Products/ })).toHaveAttribute('target', '_blank')
+    expect(dialog.getByLabelText('Product name')).toHaveValue('Valencia')
   })
 
   it('shows a live duplicate-name warning in create without blocking submission', async () => {
@@ -1124,9 +1144,8 @@ describe('products route', () => {
     await user.click(actionTrigger)
     await user.click(screen.getByRole('menuitem', { name: 'Activate Product' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Product activation failed.',
-    )
+    expect(await screen.findByText('Product activation failed.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
     expect(actionTrigger).toHaveFocus()
 
     await user.click(actionTrigger)
@@ -1145,7 +1164,7 @@ describe('products route', () => {
       }),
     )
 
-    const feedback = await screen.findByText('Product activated.')
+    const feedback = await screen.findByText('Inactive Gown activated.')
     await waitFor(() => expect(feedback).toHaveFocus())
     expect(screen.queryByText('Inactive Gown')).not.toBeInTheDocument()
     expect(screen.getByText('Other Inactive Gown')).toBeInTheDocument()
@@ -1237,7 +1256,7 @@ describe('products route', () => {
       within(dialog).getByRole('button', { name: 'Inactivate Product' }),
     )
 
-    const feedback = await screen.findByText('Product inactivated.')
+    const feedback = await screen.findByText('Active Gown inactivated. Variant statuses unchanged.')
     await waitFor(() => expect(feedback).toHaveFocus())
     expect(screen.queryByText('Active Gown')).not.toBeInTheDocument()
     const inactivationRequest = fetchSpy.mock.calls.find(
@@ -1349,7 +1368,7 @@ describe('products route', () => {
     await user.click(submitButton)
 
     const feedback = await screen.findByText(
-      'Product and active Product Variants inactivated.',
+      'Bulk Gown and active Product Variants inactivated.',
     )
     await waitFor(() => expect(feedback).toHaveFocus())
     expect(screen.queryByText('Bulk Gown')).not.toBeInTheDocument()
@@ -1579,9 +1598,8 @@ describe('products route', () => {
       within(menu).getByRole('menuitem', { name: 'Restore Product' }),
     )
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Product restoration failed.',
-    )
+    expect(await screen.findByText('Product restoration failed.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
     expect(actionTrigger).toHaveFocus()
 
     await user.click(actionTrigger)
@@ -1789,7 +1807,7 @@ describe('products route', () => {
       })
     })
 
-    expect(await screen.findByText('Changes saved.')).toBeInTheDocument()
+    expect(await screen.findAllByText('Saved Valencia Gown Revised.')).toHaveLength(1)
   })
 
   it('shows a live duplicate-name warning on edit without blocking save', async () => {
@@ -1910,7 +1928,7 @@ describe('products route', () => {
       expect(readFormData(requestInit?.body).entries.name).toBe('valencia gown')
     })
 
-    expect(await screen.findByText('Changes saved.')).toBeInTheDocument()
+    expect(await screen.findAllByText('Saved valencia gown.')).toHaveLength(1)
   })
 
   it('confirms delete on the product page, removes the product, and redirects with list feedback', async () => {
@@ -2399,6 +2417,31 @@ describe('products route', () => {
     ).toBeInTheDocument()
   })
 
+  it('keeps the draft and image when a Product save cannot be confirmed', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input))
+      if (pathname === '/auth/me') return authMeResponse()
+      if (init?.method === 'PUT') throw new TypeError('Failed to fetch')
+      if (pathname === '/products') return jsonResponse({ products: [], collections: [] })
+      if (pathname.endsWith('/variants')) return jsonResponse({ variants: [] })
+      return jsonResponse({ state: 'active', product: availabilityProduct('active'), collections: [] })
+    })
+    seedStoredSession()
+    renderProductsRoute('/app/products/P-AVAIL1')
+    await user.type(await screen.findByLabelText(/short product description/i), 'Fitting notes')
+    await user.upload(
+      screen.getByLabelText('Upload image'),
+      new File(['image-binary'], 'jackie.png', { type: 'image/png' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not confirm')
+    expect(within(alert).getByRole('link', { name: /Check Product/ })).toHaveAttribute('href', '/app/products/P-AVAIL1')
+    expect(screen.getByDisplayValue(/Fitting notes/)).toBeVisible()
+    expect(screen.getByText('Selected to upload on save: jackie.png')).toBeVisible()
+  })
+
   it('uploads one image, shows the persisted saved state after reload, and removes it back to empty', async () => {
     const user = userEvent.setup()
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
@@ -2494,6 +2537,7 @@ describe('products route', () => {
       await screen.findByText('Saved image: celeste-gown.png'),
     ).toBeInTheDocument()
 
+    expect(await screen.findAllByText('Saved Celeste Gown.')).toHaveLength(1)
     cleanup()
 
     renderProductsRoute('/app/products/P-IMG001')
@@ -2524,6 +2568,7 @@ describe('products route', () => {
     expect(
       await screen.findByText('No product image uploaded.'),
     ).toBeInTheDocument()
+    expect(await screen.findAllByText('Saved Celeste Gown.')).toHaveLength(1)
   })
 
   it('changes Product availability independently while preserving unsaved edits', async () => {
@@ -2631,7 +2676,7 @@ describe('products route', () => {
 
     expect(
       await screen.findByText(
-        'Product and active Product Variants inactivated.',
+        'Jackie and active Product Variants inactivated.',
       ),
     ).toBeInTheDocument()
     expect(screen.getByDisplayValue('Jackie Revised')).toBeInTheDocument()
@@ -2658,6 +2703,61 @@ describe('products route', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByDisplayValue('Jackie Revised')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  })
+
+  it('checks an uncertain activation without repeating it or discarding edits', async () => {
+    const user = userEvent.setup()
+    let attempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input))
+      if (pathname === '/auth/me') return authMeResponse()
+      if (init?.method === 'POST') {
+        attempts++
+        throw new TypeError('Failed to fetch')
+      }
+      if (pathname === '/products') return jsonResponse({ products: [], collections: [] })
+      if (pathname.endsWith('/variants')) return jsonResponse({ variants: [] })
+      return jsonResponse({
+        state: 'active',
+        product: availabilityProduct(attempts ? 'active' : 'inactive'),
+        collections: [],
+      })
+    })
+    seedStoredSession()
+    renderProductsRoute('/app/products/P-AVAIL1')
+    await user.type(await screen.findByLabelText(/short product description/i), 'Draft')
+    await user.click(screen.getByRole('button', { name: 'Activate Product' }))
+    expect(await screen.findByText('Could not confirm whether Jackie was activated.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByRole('button', { name: 'Inactivate Product' })).toBeVisible()
+    expect(screen.getByDisplayValue(/Draft/)).toBeVisible()
+    expect(attempts).toBe(1)
+  })
+
+  it.each([
+    ['Activate Product', 'activate', false],
+    ['Delete', 'delete', false],
+    ['Restore', 'restore', true],
+  ] as const)('reports a rejected detail action in one toast for %s', async (label, action, deleted) => {
+    const user = userEvent.setup()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input))
+      if (pathname === '/auth/me') return authMeResponse()
+      if (init?.method !== 'GET') return jsonResponse({ message: 'Access denied.' }, { status: 403 })
+      if (pathname === '/products') return jsonResponse({ products: [], collections: [] })
+      if (pathname.endsWith('/variants')) return jsonResponse({ variants: [] })
+      const product = availabilityProduct('inactive')
+      return jsonResponse(deleted
+        ? { state: 'deleted', product: { ...product, deletedAt: '2026-07-08T18:33:00.000Z' } }
+        : { state: 'active', product, collections: [] })
+    })
+    seedStoredSession()
+    renderProductsRoute('/app/products/P-AVAIL1')
+    await user.click(await screen.findByRole('button', { name: label }))
+    expect(await screen.findByText(`Unable to ${action} Jackie.`)).toBeVisible()
+    expect(screen.getAllByText('Access denied.')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
   })
 
   it('omits the Variant choice when none are Active and preserves the prior state after failure', async () => {
@@ -2731,9 +2831,8 @@ describe('products route', () => {
     expect(screen.getByDisplayValue('Pending fitting note')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
-    expect(
-      screen.getByRole('button', { name: 'Inactivate Product' }),
-    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Inactivate Product' }))
+    expect(within(screen.getByRole('dialog')).queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 
