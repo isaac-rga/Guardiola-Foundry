@@ -25,6 +25,7 @@ export function ProductAvailabilityAction({
   hasActiveVariants,
   isChangingAvailability,
   onActivationError,
+  onSuccess,
   resetAvailabilityError,
   productId,
   productName,
@@ -39,20 +40,18 @@ export function ProductAvailabilityAction({
   isChangingAvailability: boolean
   resetAvailabilityError: () => void
   onActivationError: (error: unknown) => void
+  onSuccess: (message: string) => void
   productId: string
   productName: string
   productStatus: ProductStatus
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
-  const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   const onActivate = async () => {
-    setSuccessMessage(null)
-
     try {
       await changeAvailability({ type: 'activate' })
-      setSuccessMessage('Product activated.')
+      onSuccess(`${productName} activated.`)
     } catch (error) {
       onActivationError(error)
     }
@@ -66,8 +65,6 @@ export function ProductAvailabilityAction({
         variant="outline"
         disabled={disabled || isChangingAvailability}
         onClick={() => {
-          setSuccessMessage(null)
-
           if (productStatus === 'active') {
             resetAvailabilityError()
             setIsDialogOpen(true)
@@ -92,15 +89,6 @@ export function ProductAvailabilityAction({
         </p>
       ) : null}
 
-      {successMessage ? (
-        <p
-          className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700"
-          role="status"
-        >
-          {successMessage}
-        </p>
-      ) : null}
-
       <ProductInactivationDialog
         productId={productId}
         productName={productName}
@@ -111,7 +99,7 @@ export function ProductAvailabilityAction({
         open={isDialogOpen}
         returnFocusRef={buttonRef}
         onOpenChange={setIsDialogOpen}
-        onSuccess={setSuccessMessage}
+        onSuccess={onSuccess}
       />
     </div>
   )

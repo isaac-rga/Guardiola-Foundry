@@ -1165,8 +1165,10 @@ describe('products route', () => {
       }),
     )
 
-    const feedback = await screen.findByText('Inactive Gown activated.')
-    await waitFor(() => expect(feedback).toHaveFocus())
+    const notices = within(screen.getByRole('region', { name: /Notifications/ }))
+    expect(await notices.findByText('Inactive Gown activated.')).toBeVisible()
+    expect(screen.getAllByText('Inactive Gown activated.')).toHaveLength(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create product' })).toHaveFocus())
     expect(screen.queryByText('Inactive Gown')).not.toBeInTheDocument()
     expect(screen.getByText('Other Inactive Gown')).toBeInTheDocument()
     expect(fetchSpy).toHaveBeenCalledWith(
@@ -1257,8 +1259,10 @@ describe('products route', () => {
       within(dialog).getByRole('button', { name: 'Inactivate Product' }),
     )
 
-    const feedback = await screen.findByText('Active Gown inactivated. Variant statuses unchanged.')
-    await waitFor(() => expect(feedback).toHaveFocus())
+    const notices = within(screen.getByRole('region', { name: /Notifications/ }))
+    expect(await notices.findByText('Active Gown inactivated. Variant statuses unchanged.')).toBeVisible()
+    expect(screen.getAllByText('Active Gown inactivated. Variant statuses unchanged.')).toHaveLength(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create product' })).toHaveFocus())
     expect(screen.queryByText('Active Gown')).not.toBeInTheDocument()
     const inactivationRequest = fetchSpy.mock.calls.find(
       ([requestUrl, request]) =>
@@ -1370,10 +1374,9 @@ describe('products route', () => {
 
     await user.click(submitButton)
 
-    const feedback = await screen.findByText(
-      'Bulk Gown and active Product Variants inactivated.',
-    )
-    await waitFor(() => expect(feedback).toHaveFocus())
+    const notices = within(screen.getByRole('region', { name: /Notifications/ }))
+    expect(await notices.findByText('Bulk Gown and active Product Variants inactivated.')).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create product' })).toHaveFocus())
     expect(screen.queryByText('Bulk Gown')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Clear all' }))
@@ -2677,11 +2680,13 @@ describe('products route', () => {
 
     resolveInactivation(jsonResponse(availabilityProduct('inactive')))
 
+    const notices = within(screen.getByRole('region', { name: /Notifications/ }))
     expect(
-      await screen.findByText(
+      await notices.findByText(
         'Jackie and active Product Variants inactivated.',
       ),
-    ).toBeInTheDocument()
+    ).toBeVisible()
+    expect(screen.getAllByText('Jackie and active Product Variants inactivated.')).toHaveLength(1)
     expect(screen.getByDisplayValue('Jackie Revised')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
     expect(
@@ -2702,7 +2707,8 @@ describe('products route', () => {
 
     await user.click(screen.getByRole('button', { name: 'Activate Product' }))
 
-    expect(await screen.findByText('Product activated.')).toBeInTheDocument()
+    expect(await notices.findByText('Jackie activated.')).toBeVisible()
+    expect(screen.getAllByText('Jackie activated.')).toHaveLength(1)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByDisplayValue('Jackie Revised')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()

@@ -33,15 +33,15 @@ export type ProductActionFeedback = {
 }
 
 export function ProductTableActions({
-  focusFeedbackOnAvailabilitySuccess,
   isAdmin,
+  onAvailabilitySuccess,
   onError,
   onFeedback,
   product,
   token,
 }: {
-  focusFeedbackOnAvailabilitySuccess: boolean
   isAdmin: boolean
+  onAvailabilitySuccess: (message: string) => void
   onError: (action: 'activate' | 'restore', error: unknown) => void
   onFeedback: (feedback: ProductActionFeedback) => void
   product: ProductSummary
@@ -142,12 +142,7 @@ export function ProductTableActions({
             : null
         }
         onOpenChange={setIsInactivationDialogOpen}
-        onSuccess={(message) => {
-          onFeedback({
-            focus: focusFeedbackOnAvailabilitySuccess,
-            message,
-          })
-        }}
+        onSuccess={onAvailabilitySuccess}
       />
 
       <Dialog
@@ -201,10 +196,7 @@ export function ProductTableActions({
   async function activateProductFromList() {
     try {
       await availability.changeAvailability({ type: 'activate' })
-      onFeedback({
-        focus: focusFeedbackOnAvailabilitySuccess,
-        message: `${product.name} activated.`,
-      })
+      onAvailabilitySuccess(`${product.name} activated.`)
     } catch (error) {
       onError('activate', error)
     }

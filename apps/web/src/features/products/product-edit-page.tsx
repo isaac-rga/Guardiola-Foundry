@@ -252,6 +252,7 @@ function ActiveProductEditPage({
               onActivationError={(error) =>
                 notify(productActionError(error, 'activate', product.name, onRefresh))
               }
+              onSuccess={(title) => notify({ type: 'success', title })}
               changeAvailability={availability.changeAvailability}
               disabled={isSaving || isRestoring || isDeleting}
               hasActiveVariants={hasActiveVariants}

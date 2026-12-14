@@ -573,12 +573,19 @@ export function ProductManagementPage({
                       </TableCell>
                       <TableCell className="py-2 text-right align-top">
                         <ProductTableActions
-                          focusFeedbackOnAvailabilitySuccess={
-                            productStatusFilter !== 'all'
-                          }
                           isAdmin={isAdmin}
                           product={product}
                           token={session.token}
+                          onAvailabilitySuccess={(title) => {
+                            setActionFeedback(null)
+                            notify({ type: 'success', title })
+                            if (productStatusFilter !== 'all') {
+                              window.setTimeout(
+                                () => createButtonRef.current?.focus(),
+                                50,
+                              )
+                            }
+                          }}
                           onError={(action, error) => {
                             setActionFeedback(null)
                             notify(productActionError(error, action, product.name, productsQuery.refetch))
