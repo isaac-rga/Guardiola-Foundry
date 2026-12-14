@@ -1,4 +1,5 @@
 import { useOrderArchiveAction } from './use-order-archive-action'
+import { useRef } from 'react'
 import { Link } from '@tanstack/react-router'
 
 import { PageHeader } from '@/components/app/page-header'
@@ -59,6 +60,7 @@ export function ProductionOrdersPage({
   const orders = useProductionOrderList(session.token, view)
   const deletion = useChangeProductionOrderDeletion(session.token)
   const notify = useNotice()
+  const viewLink = useRef<HTMLAnchorElement>(null)
   function changeDeletion(number: number) {
     const label = formatProductionOrderNumber(number)
     if (
@@ -70,11 +72,17 @@ export function ProductionOrdersPage({
     deletion.mutate(
       { number, action },
       {
-        onSuccess: () =>
+        onSuccess: (order) => {
+          viewLink.current?.focus()
+          const recovered = order?.currentImplementation
           notify({
             type: 'success',
             title: `Production Order ${label} ${deleted ? 'restored' : 'deleted'}.`,
-          }),
+            description: recovered
+              ? `Recovered BOM ${recovered.name} (${recovered.id}).`
+              : undefined,
+          })
+        },
         onError: (error) => {
           if (hasApiRequestStatus(error, 401)) return
           if (hasApiRequestStatus(error, 403)) {
@@ -120,6 +128,7 @@ export function ProductionOrdersPage({
             <Button asChild variant="outline">
               <Link
                 to="/app/production-orders"
+                ref={viewLink}
                 search={active ? { archived: true } : {}}
               >
                 {active ? 'Archived orders' : 'Active orders'}

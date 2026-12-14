@@ -159,6 +159,14 @@ it('lets an Operator register, edit, and archive a Production Order', async () =
   )
   await user.type(form.getByLabelText('Store Reference'), '0042')
   await user.click(form.getByRole('button', { name: 'Register' }))
+  expect(
+    await screen.findByText('Production Order 01042 registered.'),
+  ).toBeVisible()
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Register Production Order' }),
+    ).toHaveFocus(),
+  )
 
   const orderLink = await screen.findByRole('link', {
     name: 'Custom chapel veil, Production Order 01042',
@@ -205,6 +213,14 @@ it('lets an Operator register, edit, and archive a Production Order', async () =
     'Custom cathedral veil',
   )
   await user.click(editForm.getByRole('button', { name: 'Save changes' }))
+  expect(
+    await screen.findByText('Production Order 01042 updated.'),
+  ).toBeVisible()
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Edit Production Order' }),
+    ).toHaveFocus(),
+  )
 
   expect(
     await screen.findByRole('heading', { name: 'Custom cathedral veil' }),
@@ -654,9 +670,16 @@ it.each(['archive', 'delete', 'restore'])(
   },
 )
 
-it.each(['operator', 'admin'])(
-  'removes cancelled work and exposes recovery according to the %s role',
-  async (role) => {
+it.each([
+  { role: 'operator', recovered: null },
+  { role: 'admin', recovered: null },
+  {
+    role: 'admin',
+    recovered: { id: 'BOM-ABCDEF', name: 'Chapel veil requirements' },
+  },
+])(
+  'handles cancellation as $role with recovered BOM $recovered',
+  async ({ role, recovered }) => {
     const user = userEvent.setup()
     const session = {
       tokenType: 'Bearer',
@@ -699,7 +722,7 @@ it.each(['operator', 'admin'])(
         init?.method === 'POST'
       ) {
         deleted = false
-        return Response.json(order)
+        return Response.json({ ...order, currentImplementation: recovered })
       }
       throw new Error(`Unexpected request: ${url}`)
     })
@@ -740,9 +763,106 @@ it.each(['operator', 'admin'])(
     expect(
       await screen.findByText('No deleted Production Orders.'),
     ).toBeVisible()
-    await user.click(screen.getByRole('link', { name: 'Active orders' }))
+    expect(
+      await screen.findByText('Production Order 01042 restored.'),
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('button', { name: 'Dismiss notification' }),
+      ).toHaveLength(1),
+    )
+    if (recovered)
+      expect(
+        screen.getByText(
+          'Recovered BOM Chapel veil requirements (BOM-ABCDEF).',
+        ),
+      ).toBeVisible()
+    else expect(screen.queryByText(/Recovered BOM/)).toBeNull()
+    const activeOrders = screen.getByRole('link', { name: 'Active orders' })
+    expect(activeOrders).toHaveFocus()
+    await user.click(activeOrders)
     expect(
       await screen.findByRole('link', { name: /Chapel veil/ }),
     ).toBeVisible()
+  },
+)
+
+it.each(['Register', 'Edit'])(
+  'keeps the %s draft in the dialog through rejection and a lost response',
+  async (action) => {
+    const user = userEvent.setup()
+    const session = {
+      tokenType: 'Bearer',
+      expiresAt: '2027-11-27T18:00:00.000Z',
+      user: {
+        id: 1,
+        email: 'staff@example.com',
+        role: 'operator',
+        active: true,
+      },
+    }
+    localStorage.setItem(
+      AUTH_SESSION_STORAGE_KEY,
+      JSON.stringify({ ...session, token: 'staff-token' }),
+    )
+    const editing = action === 'Edit'
+    const path = editing ? '/production-orders/1042' : '/production-orders'
+    let writes = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input))
+      if (pathname === '/auth/me') return Response.json(session)
+      if (pathname !== path) throw new Error(`Unexpected request: ${pathname}`)
+      if (init?.method === 'GET')
+        return Response.json(
+          editing
+            ? {
+                number: 1042,
+                name: 'Veil',
+                storeReference: null,
+                archived: false,
+                currentImplementation: null,
+              }
+            : [],
+        )
+      writes++
+      if (writes === 1)
+        return Response.json({ message: 'Order rejected.' }, { status: 422 })
+      throw new TypeError('Failed to fetch')
+    })
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: [`/app${path}`] }),
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+    await user.click(
+      await screen.findByRole('button', { name: `${action} Production Order` }),
+    )
+    const dialog = within(screen.getByRole('dialog'))
+    const name = dialog.getByLabelText('Production Order name')
+    const reference = dialog.getByLabelText('Store Reference')
+    await user.clear(name)
+    await user.type(name, 'Custom veil')
+    await user.type(reference, '0042')
+    const submit = dialog.getByRole('button', {
+      name: editing ? 'Save changes' : 'Register',
+    })
+    await user.click(submit)
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'Order rejected.',
+    )
+    expect(name).toHaveValue('Custom veil')
+    expect(reference).toHaveValue('0042')
+    await user.click(submit)
+    const check = await dialog.findByRole('link', { name: /Check/ })
+    expect(dialog.getByRole('alert')).toHaveTextContent('Could not confirm')
+    expect(check).toHaveAttribute('href', `/app${path}`)
+    expect(check).toHaveAttribute('target', '_blank')
+    expect(name).toHaveValue('Custom veil')
+    expect(reference).toHaveValue('0042')
+    expect(writes).toBe(2)
   },
 )
